@@ -1,15 +1,3 @@
-{{- if eq .Values.identity.database.driver "sqlite" }}
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: praxis-identity
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: {{ .Values.identity.storage }}
----
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,25 +12,34 @@ spec:
       labels:
         app: praxis-identity
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         runAsUser: 10007
         runAsGroup: 10007
         fsGroup: 10007
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: prepare-private-files
           image: {{ .Values.identity.image | quote }}
-          command: ["/bin/sh", "-ec"]
+          command: ["/usr/local/bin/praxis-identity"]
           args:
-            - >-
-              umask 077;
-              cp /source/auth-default-password /prepared/auth-default-password;
-              cp /source/auth-jwt-secret /prepared/auth-jwt-secret;
-              cp /source/identity-data-secret-key /prepared/identity-data-secret-key;
-              cp /source/identity-operations-token /prepared/identity-operations-token;
-              cp /source/runtime-signing-key /prepared/runtime-signing-key;
-              cp /source/global-browser-credentials /prepared/global-browser-credentials;
-              chmod 0600 /prepared/*
+            - "--prepare-file"
+            - "/source/auth-default-password:/prepared/auth-default-password:0600"
+            - "--prepare-file"
+            - "/source/auth-jwt-secret:/prepared/auth-jwt-secret:0600"
+            - "--prepare-file"
+            - "/source/identity-data-secret-key:/prepared/identity-data-secret-key:0600"
+            - "--prepare-file"
+            - "/source/identity-operations-token:/prepared/identity-operations-token:0600"
+            - "--prepare-file"
+            - "/source/runtime-signing-key:/prepared/runtime-signing-key:0600"
+            - "--prepare-file"
+            - "/source/global-browser-credentials:/prepared/global-browser-credentials:0600"
+            - "--prepare-file"
+            - "/source-control/private-key:/prepared/control-workload.key:0600"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -54,6 +51,9 @@ spec:
               readOnly: true
             - name: private-files
               mountPath: /prepared
+            - name: control-workload-source
+              mountPath: /source-control
+              readOnly: true
       containers:
         - name: identity
           image: {{ .Values.identity.image | quote }}
@@ -65,20 +65,15 @@ spec:
             - name: PORT
               value: "31810"
             - name: DATABASE_DRIVER
-              value: {{ required "identity.database.driver is required" .Values.identity.database.driver | quote }}
-            {{- if eq .Values.identity.database.driver "sqlite" }}
-            - name: APP_DB_PATH
-              value: /var/lib/praxis-identity/identity.db
-            {{- else }}
+              value: postgres
             - name: DATABASE_DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "identity.database.dsn.existingSecret is required for external databases" .Values.identity.database.dsn.existingSecret | quote }}
+                  name: {{ required "identity.database.dsn.existingSecret is required" .Values.identity.database.dsn.existingSecret | quote }}
                   key: {{ .Values.identity.database.dsn.secretKey | quote }}
             {{- with .Values.identity.database.schema }}
             - name: DATABASE_SCHEMA
               value: {{ . | quote }}
-            {{- end }}
             {{- end }}
             - name: AUTH_ISSUER
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
@@ -103,11 +98,11 @@ spec:
             - name: IDENTITY_BROWSER_RETURN_URLS
               value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
             - name: IDENTITY_GLOBAL_BROWSER_APPLICATIONS
-              value: {{ printf "praxis-console=%s/auth/callback,praxis-control=%s/api/code/v1/auth/callback,praxis-identity=%s/api/identity/v1/auth/callback,praxis-llm-usage=%s/api/usage/v1/auth/callback,praxis-secret=%s/api/secret/v1/auth/callback" (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) | quote }}
+              value: {{ printf "praxis-console=%s/auth/callback,praxis-control=%s/api/code/v1/auth/callback,praxis-identity=%s/api/identity/v1/auth/callback,praxis-llm-usage=%s/api/usage/v1/auth/callback,praxis-secret=%s/api/secret/v1/auth/callback,praxis-llm-gateway=%s/api/model/v1/auth/callback,praxis-llm-guard=%s/api/guard/v1/auth/callback,praxis-monitoring=%s/api/monitoring/v1/auth/callback" (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) | quote }}
             - name: IDENTITY_GLOBAL_BROWSER_CREDENTIALS_FILE
               value: /run/secrets/praxis-identity/global-browser-credentials
             - name: IDENTITY_GLOBAL_CATALOG_SOURCE_OWNERS
-              value: "praxis-console=application:praxis-console|project:praxis-console|module:audit|module:metadata|module:lifecycle|module:integration|module:knowledge|module:monitoring|module:notification|module:report|module:scheduler|module:delivery|runtime:appschema|runtime:automation|runtime:businessevents|runtime:discovery|runtime:dispatch|runtime:notifications|runtime:operations|runtime:publicationhandoff|runtime:records|runtime:root|runtime:tenantprovision|runtime:uploads|runtime:workflows|runtime:builtin,praxis-control=service:praxis-control"
+              value: "praxis-console=application:praxis-console|project:praxis-console|module:audit|module:metadata|module:lifecycle|module:integration|module:knowledge|module:monitoring|module:notification|module:report|module:scheduler|module:delivery|runtime:appschema|runtime:automation|runtime:businessevents|runtime:discovery|runtime:dispatch|runtime:notifications|runtime:operations|runtime:publicationhandoff|runtime:records|runtime:root|runtime:tenantprovision|runtime:uploads|runtime:workflows|runtime:builtin,praxis-control=service:praxis-control,praxis-monitoring=service:praxis-monitoring,praxis-secret=service:praxis-secret,praxis-llm-usage=service:praxis-llm-usage,praxis-llm-gateway=service:praxis-llm-gateway,praxis-llm-guard=service:praxis-llm-guard"
             - name: CORS_ALLOWED_ORIGINS
               value: {{ required "identity.managementOrigins is required" .Values.identity.managementOrigins | join "," | quote }}
             - name: PRAXIS_IDENTITY_TENANT_ID
@@ -134,6 +129,34 @@ spec:
               value: /run/secrets/praxis-identity/runtime-signing-key
             - name: PRAXIS_SERVICE_WORKLOADS_FILE
               value: /run/config/praxis-identity/service-workloads.json
+            - name: PRAXIS_CONTROL_SERVICE_ENDPOINT
+              value: https://praxis-control:31900
+            {{- with .Values.monitoring.permissionUsageHTTPSOrigin }}
+            - name: PRAXIS_IDENTITY_MONITORING_SERVICE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with ((.Values.secret | default dict).permissionUsageHTTPSOrigin) }}
+            - name: PRAXIS_IDENTITY_SECRET_SERVICE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with ((.Values.usage | default dict).permissionUsageHTTPSOrigin) }}
+            - name: PRAXIS_IDENTITY_USAGE_SERVICE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with ((.Values.gateway | default dict).permissionUsageHTTPSOrigin) }}
+            - name: PRAXIS_IDENTITY_GATEWAY_SERVICE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with ((.Values.guard | default dict).permissionUsageHTTPSOrigin) }}
+            - name: PRAXIS_IDENTITY_GUARD_SERVICE_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: PRAXIS_IDENTITY_CONTROL_CA_FILE
+              value: /run/config/praxis-control/ca.crt
+            - name: PRAXIS_IDENTITY_CONTROL_WORKLOAD_KEY_ID
+              value: {{ required "identity.controlWorkload.keyID is required" .Values.identity.controlWorkload.keyID | quote }}
+            - name: PRAXIS_IDENTITY_CONTROL_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-identity/control-workload.key
             - name: PRAXIS_IDENTITY_MANAGEMENT_ORIGINS
               value: {{ required "identity.managementOrigins is required" .Values.identity.managementOrigins | join "," | quote }}
           ports:
@@ -153,10 +176,6 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            {{- if eq .Values.identity.database.driver "sqlite" }}
-            - name: data
-              mountPath: /var/lib/praxis-identity
-            {{- end }}
             - name: private-files
               mountPath: /run/secrets/praxis-identity
               readOnly: true
@@ -164,12 +183,11 @@ spec:
               mountPath: /run/config/praxis-identity/service-workloads.json
               subPath: service-workloads.json
               readOnly: true
+            - name: control-public-ca
+              mountPath: /run/config/praxis-control/ca.crt
+              subPath: ca.crt
+              readOnly: true
       volumes:
-        {{- if eq .Values.identity.database.driver "sqlite" }}
-        - name: data
-          persistentVolumeClaim:
-            claimName: praxis-identity
-        {{- end }}
         - name: production-secret-source
           secret:
             secretName: {{ required "identity.productionSecrets.existingSecret is required" .Values.identity.productionSecrets.existingSecret | quote }}
@@ -190,6 +208,20 @@ spec:
         - name: private-files
           emptyDir:
             medium: Memory
+        - name: control-workload-source
+          secret:
+            secretName: {{ required "identity.controlWorkload.existingSecret is required" .Values.identity.controlWorkload.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "identity.controlWorkload.privateKeyKey is required" .Values.identity.controlWorkload.privateKeyKey | quote }}
+                path: private-key
+        - name: control-public-ca
+          configMap:
+            name: {{ required "identity.controlWorkload.caConfigMap is required" .Values.identity.controlWorkload.caConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "identity.controlWorkload.caKey is required" .Values.identity.controlWorkload.caKey | quote }}
+                path: ca.crt
         - name: service-workloads
           configMap:
             name: {{ required "identity.serviceWorkloads.existingConfigMap is required" .Values.identity.serviceWorkloads.existingConfigMap | quote }}

@@ -42,6 +42,18 @@ type workloadDocument struct {
 	Workloads []workload `json:"workloads"`
 }
 
+type monitoringTarget struct {
+	TargetID       string `json:"target_id"`
+	Endpoint       string `json:"endpoint"`
+	Audience       string `json:"audience"`
+	NetworkScope   string `json:"network_scope"`
+	MetricsEnabled bool   `json:"metrics_enabled"`
+}
+
+type monitoringTargetDocument struct {
+	Targets []monitoringTarget `json:"targets"`
+}
+
 type jwk struct {
 	KeyType string `json:"kty"`
 	Use     string `json:"use"`
@@ -131,6 +143,19 @@ func generate(output, tenantID string) error {
 	if err := writeJSON(filepath.Join(abs, "identity-jwks.json"), bundle, 0o644); err != nil {
 		return err
 	}
+	consoleCatalogPublic, consoleCatalogPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return errors.New("generate Console module catalog signing key")
+	}
+	consoleCatalogPrivatePath := filepath.Join(abs, "console-module-catalog-signing.key")
+	if err := writeExclusive(consoleCatalogPrivatePath, []byte(base64.RawURLEncoding.EncodeToString(consoleCatalogPrivate)+"\n"), 0o600); err != nil {
+		return err
+	}
+	consoleCatalogPublicPath := filepath.Join(abs, "console-module-catalog-signing.pub")
+	if err := writeExclusive(consoleCatalogPublicPath, []byte(base64.RawURLEncoding.EncodeToString(consoleCatalogPublic)+"\n"), 0o644); err != nil {
+		return err
+	}
+	consoleCatalogDirectory := filepath.Join(abs, "console-module-catalog")
 	guardAdmissionSeed := make([]byte, ed25519.SeedSize)
 	if _, err := rand.Read(guardAdmissionSeed); err != nil {
 		return errors.New("generate Guard Admission signing key")
@@ -180,8 +205,37 @@ func generate(output, tenantID string) error {
 	}, 0o644); err != nil {
 		return err
 	}
+	relayMonitoringToken := make([]byte, 48)
+	if _, err := rand.Read(relayMonitoringToken); err != nil {
+		return errors.New("generate Relay monitoring token")
+	}
+	relayMonitoringTokenPath := filepath.Join(abs, "relay-monitoring-token")
+	if err := writeExclusive(relayMonitoringTokenPath, []byte(base64.RawURLEncoding.EncodeToString(relayMonitoringToken)), 0o600); err != nil {
+		return err
+	}
+	monitoringTargetsPath := filepath.Join(abs, "monitoring-targets.json")
+	if err := writeJSON(monitoringTargetsPath, monitoringTargetDocument{Targets: []monitoringTarget{
+		{TargetID: "control", Endpoint: "http://control:31900", Audience: "praxis-control", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "console", Endpoint: "http://console:31800/console", Audience: "praxis-console", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "identity", Endpoint: "http://identity:31810", Audience: "praxis-identity", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "llm-gateway", Endpoint: "http://model:31940", Audience: "praxis-llm-gateway", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "llm-guard", Endpoint: "http://guard:31930", Audience: "praxis-llm-guard", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "llm-usage", Endpoint: "http://usage:31941", Audience: "praxis-llm-usage", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "secret", Endpoint: "http://secret:31942", Audience: "praxis-secret", NetworkScope: "private_service_development", MetricsEnabled: true},
+	}}, 0o600); err != nil {
+		return err
+	}
 
 	specs := []workloadSpec{
+		{ApplicationKey: "praxis-identity", Permissions: []permission{
+			{Audience: "praxis-control", Grant: grant{Resource: "resource_delegation_workspace", Action: "verify"}},
+			{Audience: "praxis-control", Grant: grant{Resource: "permission_usage", Action: "read"}},
+			{Audience: "praxis-monitoring", Grant: grant{Resource: "permission_usage", Action: "read"}},
+			{Audience: "praxis-secret", Grant: grant{Resource: "permission_usage", Action: "read"}},
+			{Audience: "praxis-llm-usage", Grant: grant{Resource: "permission_usage", Action: "read"}},
+			{Audience: "praxis-llm-gateway", Grant: grant{Resource: "permission_usage", Action: "read"}},
+			{Audience: "praxis-llm-guard", Grant: grant{Resource: "permission_usage", Action: "read"}},
+		}},
 		{ApplicationKey: "praxis-control", Permissions: controlPermissions()},
 		{ApplicationKey: "praxis-llm-gateway", Permissions: []permission{
 			{Audience: "praxis-identity", Grant: grant{Resource: "permission_catalog", Action: "read"}},
@@ -202,8 +256,23 @@ func generate(output, tenantID string) error {
 		)},
 		{ApplicationKey: "praxis-llm-usage", Permissions: catalogPermissions()},
 		{ApplicationKey: "praxis-llm-guard", Permissions: catalogPermissions()},
-		{ApplicationKey: "praxis-monitoring", Permissions: []permission{
-			{Audience: "praxis-llm-guard", Grant: grant{Resource: "guard_metrics", Action: "read"}},
+		{ApplicationKey: "praxis-monitoring", Permissions: append(catalogPermissions(),
+			permission{Audience: "praxis-control", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+			permission{Audience: "praxis-console", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+			permission{Audience: "praxis-identity", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+			permission{Audience: "praxis-llm-gateway", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+			permission{Audience: "praxis-secret", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+			permission{Audience: "praxis-llm-usage", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+			permission{Audience: "praxis-llm-guard", Grant: grant{Resource: "monitoring.snapshot", Action: "read"}},
+		)},
+		{ApplicationKey: "praxis-prometheus-scraper", Permissions: []permission{
+			{Audience: "praxis-control", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-console", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-identity", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-llm-gateway", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-secret", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-llm-usage", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-llm-guard", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
 		}},
 	}
 	document := workloadDocument{Workloads: make([]workload, 0, len(specs))}
@@ -219,6 +288,12 @@ func generate(output, tenantID string) error {
 		"PRAXIS_IDENTITY_SIGNING_KEY_FILE":                filepath.Join(abs, "runtime-signing-key"),
 		"PRAXIS_IDENTITY_TRUST_BUNDLE_FILE":               filepath.Join(abs, "identity-jwks.json"),
 		"PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE":          filepath.Join(abs, "service-workloads.json"),
+		"PRAXIS_CONSOLE_MODULE_CATALOG_SIGNING_KEY_FILE":  consoleCatalogPrivatePath,
+		"PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE":   consoleCatalogPublicPath,
+		"PRAXIS_CONSOLE_MODULE_CATALOG_FILE":              filepath.Join(consoleCatalogDirectory, "catalog.json"),
+		"PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE":    filepath.Join(consoleCatalogDirectory, "catalog.sig"),
+		"PRAXIS_RELAY_MONITORING_TOKEN_FILE":              relayMonitoringTokenPath,
+		"PRAXIS_MONITORING_TARGETS_FILE":                  monitoringTargetsPath,
 		"PRAXIS_LLM_GUARD_SIGNING_KEY_FILE":               guardAdmissionSigningKeyPath,
 		"PRAXIS_NODE_ENROLLMENT_KEY_FILE":                 filepath.Join(abs, "node-enrollment-key"),
 		"PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE":      guardAdmissionTrustBundlePath,
@@ -290,6 +365,7 @@ func controlPermissions() []permission {
 	result := []permission{
 		{Audience: "praxis-identity", Grant: grant{Resource: "runtime_identity_bootstrap", Action: "create"}},
 		{Audience: "praxis-identity", Grant: grant{Resource: "runtime_identity_principal", Action: "introspect"}},
+		{Audience: "praxis-identity", Grant: grant{Resource: "resource_delegation", Action: "introspect"}},
 		{Audience: "praxis-llm-guard", Grant: grant{Resource: "guard_admission", Action: "trust_bundle_read"}},
 	}
 	return append(result, guardAdapterPermissions()...)
@@ -297,6 +373,8 @@ func controlPermissions() []permission {
 
 func workloadEnvironmentPrefix(applicationKey string) string {
 	switch applicationKey {
+	case "praxis-identity":
+		return "PRAXIS_IDENTITY_CONTROL"
 	case "praxis-control":
 		return "PRAXIS_CONTROL"
 	case "praxis-llm-gateway":
@@ -311,6 +389,8 @@ func workloadEnvironmentPrefix(applicationKey string) string {
 		return "PRAXIS_LLM_GUARD"
 	case "praxis-monitoring":
 		return "PRAXIS_MONITORING"
+	case "praxis-prometheus-scraper":
+		return "PRAXIS_PROMETHEUS_SCRAPER"
 	default:
 		panic("unsupported workload application")
 	}

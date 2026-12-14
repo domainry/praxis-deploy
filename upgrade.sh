@@ -6,26 +6,9 @@ manifest=${1:?usage: upgrade.sh <release-manifest.json> [compose|helm] [namespac
 mode=${2:-compose}
 namespace=${3:-default}
 release_dir="${release_root}/.releases"
-manifest_dir="$(cd "$(dirname "${manifest}")" && pwd)"
 
 command -v jq >/dev/null
-command -v shasum >/dev/null
-jq -e '
-  [.images.identity, .images.control, .images.guard, .images.model, .images.gitBroker, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
-  | all(test("@sha256:[0-9a-f]{64}$"))
-' "${manifest}" >/dev/null
-jq -e '
-  [.sboms.identity, .sboms.control, .sboms.guard, .sboms.model, .sboms.gitBroker, .sboms.node, .sboms.console, .sboms.relay, .sboms.runtime, .sboms.secret, .sboms.usage] as $sboms
-  | all($sboms[]; .file | test("^[A-Za-z0-9._-]+[.]cdx[.]json$"))
-  and all($sboms[]; .sha256 | test("^[0-9a-f]{64}$"))
-' "${manifest}" >/dev/null
-while IFS=$'\t' read -r sbom_file expected_sha256; do
-  actual_sha256="$(shasum -a 256 "${manifest_dir}/${sbom_file}" | awk '{print $1}')"
-  if [[ "${actual_sha256}" != "${expected_sha256}" ]]; then
-    echo "SBOM checksum mismatch: ${sbom_file}" >&2
-    exit 1
-  fi
-done < <(jq -r '.sboms[] | [.file, .sha256] | @tsv' "${manifest}")
+"${release_root}/verify-release-set.sh" "${manifest}"
 
 version="$(jq -r '.version' "${manifest}")"
 case "${version}" in
@@ -38,10 +21,12 @@ model_image="$(jq -r '.images.model' "${manifest}")"
 git_broker_image="$(jq -r '.images.gitBroker' "${manifest}")"
 node_image="$(jq -r '.images.node' "${manifest}")"
 console_image="$(jq -r '.images.console' "${manifest}")"
+monitoring_image="$(jq -r '.images.monitoring' "${manifest}")"
 relay_image="$(jq -r '.images.relay' "${manifest}")"
 runtime_image="$(jq -r '.images.runtime' "${manifest}")"
 secret_image="$(jq -r '.images.secret' "${manifest}")"
 usage_image="$(jq -r '.images.usage' "${manifest}")"
+prometheus_image="$(jq -r '.images.prometheus' "${manifest}")"
 
 case "${mode}" in
   compose)
@@ -49,20 +34,7 @@ case "${mode}" in
     mkdir -p "${release_dir}"
     candidate="${release_dir}/${version}.env"
     temporary="${candidate}.tmp"
-    jq -r '
-      "PRAXIS_CODE_VERSION=" + .version,
-      "PRAXIS_IDENTITY_IMAGE=" + .images.identity,
-      "PRAXIS_CONTROL_IMAGE=" + .images.control,
-      "PRAXIS_LLM_GUARD_IMAGE=" + .images.guard,
-      "PRAXIS_LLM_GATEWAY_IMAGE=" + .images.model,
-      "PRAXIS_GIT_BROKER_IMAGE=" + .images.gitBroker,
-      "PRAXIS_NODE_IMAGE=" + .images.node,
-      "PRAXIS_CONSOLE_IMAGE=" + .images.console,
-      "PRAXIS_RELAY_IMAGE=" + .images.relay,
-      "PRAXIS_RUNTIME_IMAGE=" + .images.runtime,
-      "PRAXIS_SECRET_IMAGE=" + .images.secret,
-      "PRAXIS_LLM_USAGE_IMAGE=" + .images.usage
-    ' "${manifest}" > "${temporary}"
+    "${release_root}/render-release-environment.sh" "${manifest}" > "${temporary}"
     mv "${temporary}" "${candidate}"
     docker pull "${identity_image}"
     docker pull "${control_image}"
@@ -71,10 +43,12 @@ case "${mode}" in
     docker pull "${git_broker_image}"
     docker pull "${node_image}"
     docker pull "${console_image}"
+    docker pull "${monitoring_image}"
     docker pull "${relay_image}"
     docker pull "${runtime_image}"
     docker pull "${secret_image}"
     docker pull "${usage_image}"
+    docker pull "${prometheus_image}"
     if [[ -f "${release_dir}/current.env" ]]; then
       cp "${release_dir}/current.env" "${release_dir}/previous.env.tmp"
       mv "${release_dir}/previous.env.tmp" "${release_dir}/previous.env"
@@ -101,10 +75,12 @@ case "${mode}" in
       --set-string "node.image=${node_image}" \
       --set-string "node.runtimeEgress.brokerImage=${node_image}" \
       --set-string "console.image=${console_image}" \
+      --set-string "monitoring.image=${monitoring_image}" \
       --set-string "relay.image=${relay_image}" \
       --set-string "node.runtimeImage=${runtime_image}" \
       --set-string "secret.image=${secret_image}" \
-      --set-string "usage.image=${usage_image}"
+      --set-string "usage.image=${usage_image}" \
+      --set-string "monitoring.prometheus.image=${prometheus_image}"
     ;;
   *)
     echo "Unsupported deployment mode: ${mode}" >&2

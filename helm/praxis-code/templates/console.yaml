@@ -27,13 +27,21 @@ spec:
       serviceAccountName: {{ . | quote }}
       {{- end }}
       securityContext:
+        runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: console
           image: {{ .Values.console.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: APP_ENV
               value: production
@@ -43,6 +51,12 @@ spec:
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_AUDIENCE
               value: praxis-console
+            - name: EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_CONSOLE_SERVICE_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
             - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
               value: /run/secrets/praxis-console/browser-credential
             - name: HTTP_UNIFIED_LISTENER
@@ -51,10 +65,19 @@ spec:
               value: "31800"
             - name: HTTP_BIND_HOST
               value: 0.0.0.0
+            - name: DATABASE_DRIVER
+              value: postgres
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "console.database.dsn.existingSecret is required" .Values.console.database.dsn.existingSecret | quote }}
+                  key: {{ .Values.console.database.dsn.secretKey | quote }}
+            {{- with .Values.console.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
             - name: CORS_ALLOWED_ORIGINS
               value: {{ printf "%s,%s" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) (trimSuffix "/" (required "console.codeSessionPublicURL is required" .Values.console.codeSessionPublicURL)) | quote }}
-            - name: APP_DB_PATH
-              value: /app/data/console.db
             - name: UPLOAD_DIR
               value: /app/data/uploads
             - name: DELIVERY_ATTACHMENT_STORAGE_PATH
@@ -111,8 +134,6 @@ spec:
                   key: {{ $.Values.console.knowledge.s3.credentials.sessionTokenKey | quote }}
                   optional: true
             {{- end }}
-            - name: PRAXIS_CONSOLE_INTERNAL_ENDPOINT
-              value: {{ .Values.console.internalEndpoint | quote }}
             - name: PRAXIS_CODE_SESSION_PUBLIC_URL
               value: {{ .Values.console.codeSessionPublicURL | quote }}
             - name: IDENTITY_BROWSER_RETURN_URLS
@@ -126,6 +147,10 @@ spec:
           ports:
             - name: http
               containerPort: 31800
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
           readinessProbe:
             httpGet:
               path: /ready
@@ -142,6 +167,10 @@ spec:
               readOnly: true
             - name: module-catalog
               mountPath: /run/config/praxis-console
+              readOnly: true
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
               readOnly: true
       volumes:
         - name: data
@@ -174,6 +203,13 @@ spec:
                 path: modules.sig
               - key: {{ required "console.moduleCatalog.publicKeyKey is required" .Values.console.moduleCatalog.publicKeyKey | quote }}
                 path: modules.pub
+        - name: identity-trust-bundle
+          configMap:
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
 ---
 apiVersion: v1
 kind: Service

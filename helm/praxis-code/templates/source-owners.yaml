@@ -1,15 +1,3 @@
-{{- if eq .Values.model.database.driver "sqlite" }}
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: praxis-llm-gateway
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: {{ .Values.model.storage }}
----
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,20 +22,15 @@ spec:
           image: {{ .Values.model.image | quote }}
           env:
             - name: DATABASE_DRIVER
-              value: {{ required "model.database.driver is required" .Values.model.database.driver | quote }}
-            {{- if eq .Values.model.database.driver "sqlite" }}
-            - name: APP_DB_PATH
-              value: /var/lib/praxis-llm-gateway/gateway.db
-            {{- else }}
+              value: postgres
             - name: DATABASE_DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "model.database.dsn.existingSecret is required for external databases" .Values.model.database.dsn.existingSecret | quote }}
+                  name: {{ required "model.database.dsn.existingSecret is required" .Values.model.database.dsn.existingSecret | quote }}
                   key: {{ required "model.database.dsn.secretKey is required" .Values.model.database.dsn.secretKey | quote }}
             {{- with .Values.model.database.schema }}
             - name: DATABASE_SCHEMA
               value: {{ . | quote }}
-            {{- end }}
             {{- end }}
             - name: IDENTITY_ENDPOINT
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
@@ -55,6 +38,8 @@ spec:
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_AUDIENCE
               value: praxis-llm-gateway
+            - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
+              value: /run/secrets/praxis-llm-gateway/browser-credential
             - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
               value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
             - name: PRAXIS_LLM_GATEWAY_DEVELOPMENT
@@ -100,24 +85,19 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            {{- if eq .Values.model.database.driver "sqlite" }}
-            - name: data
-              mountPath: /var/lib/praxis-llm-gateway
-            {{- end }}
             - name: workload-identity
               mountPath: /run/secrets/praxis-llm-gateway/workload.key
               subPath: private-key
+              readOnly: true
+            - name: browser-identity
+              mountPath: /run/secrets/praxis-llm-gateway/browser-credential
+              subPath: credential
               readOnly: true
             - name: identity-trust-bundle
               mountPath: /run/config/praxis-identity/identity-jwks.json
               subPath: identity-jwks.json
               readOnly: true
       volumes:
-        {{- if eq .Values.model.database.driver "sqlite" }}
-        - name: data
-          persistentVolumeClaim:
-            claimName: praxis-llm-gateway
-        {{- end }}
         - name: workload-identity
           secret:
             secretName: {{ required "model.workloadIdentity.existingSecret is required" .Values.model.workloadIdentity.existingSecret | quote }}
@@ -125,6 +105,13 @@ spec:
             items:
               - key: {{ required "model.workloadIdentity.privateKeyKey is required" .Values.model.workloadIdentity.privateKeyKey | quote }}
                 path: private-key
+        - name: browser-identity
+          secret:
+            secretName: {{ required "model.browserIdentity.existingSecret is required" .Values.model.browserIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "model.browserIdentity.credentialKey is required" .Values.model.browserIdentity.credentialKey | quote }}
+                path: credential
         - name: identity-trust-bundle
           configMap:
             name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
@@ -145,18 +132,6 @@ spec:
       port: 31940
       targetPort: http
 ---
-{{- if eq .Values.usage.database.driver "sqlite" }}
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: praxis-llm-usage
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: {{ .Values.usage.storage }}
----
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -181,20 +156,15 @@ spec:
           image: {{ .Values.usage.image | quote }}
           env:
             - name: DATABASE_DRIVER
-              value: {{ required "usage.database.driver is required" .Values.usage.database.driver | quote }}
-            {{- if eq .Values.usage.database.driver "sqlite" }}
-            - name: APP_DB_PATH
-              value: /var/lib/praxis-llm-usage/usage.db
-            {{- else }}
+              value: postgres
             - name: DATABASE_DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "usage.database.dsn.existingSecret is required for external databases" .Values.usage.database.dsn.existingSecret | quote }}
+                  name: {{ required "usage.database.dsn.existingSecret is required" .Values.usage.database.dsn.existingSecret | quote }}
                   key: {{ required "usage.database.dsn.secretKey is required" .Values.usage.database.dsn.secretKey | quote }}
             {{- with .Values.usage.database.schema }}
             - name: DATABASE_SCHEMA
               value: {{ . | quote }}
-            {{- end }}
             {{- end }}
             - name: IDENTITY_ENDPOINT
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
@@ -237,10 +207,6 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            {{- if eq .Values.usage.database.driver "sqlite" }}
-            - name: data
-              mountPath: /var/lib/praxis-llm-usage
-            {{- end }}
             - name: workload-identity
               mountPath: /run/secrets/praxis-llm-usage/workload.key
               subPath: private-key
@@ -254,11 +220,6 @@ spec:
               subPath: identity-jwks.json
               readOnly: true
       volumes:
-        {{- if eq .Values.usage.database.driver "sqlite" }}
-        - name: data
-          persistentVolumeClaim:
-            claimName: praxis-llm-usage
-        {{- end }}
         - name: workload-identity
           secret:
             secretName: {{ required "usage.workloadIdentity.existingSecret is required" .Values.usage.workloadIdentity.existingSecret | quote }}
@@ -293,18 +254,6 @@ spec:
       port: 31941
       targetPort: http
 ---
-{{- if eq .Values.secret.database.driver "sqlite" }}
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: praxis-secret
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: {{ .Values.secret.storage }}
----
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -330,20 +279,15 @@ spec:
           image: {{ .Values.secret.image | quote }}
           env:
             - name: DATABASE_DRIVER
-              value: {{ required "secret.database.driver is required" .Values.secret.database.driver | quote }}
-            {{- if eq .Values.secret.database.driver "sqlite" }}
-            - name: APP_DB_PATH
-              value: /var/lib/praxis-secret/secret.db
-            {{- else }}
+              value: postgres
             - name: DATABASE_DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "secret.database.dsn.existingSecret is required for external databases" .Values.secret.database.dsn.existingSecret | quote }}
+                  name: {{ required "secret.database.dsn.existingSecret is required" .Values.secret.database.dsn.existingSecret | quote }}
                   key: {{ required "secret.database.dsn.secretKey is required" .Values.secret.database.dsn.secretKey | quote }}
             {{- with .Values.secret.database.schema }}
             - name: DATABASE_SCHEMA
               value: {{ . | quote }}
-            {{- end }}
             {{- end }}
             - name: IDENTITY_ENDPOINT
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
@@ -406,10 +350,6 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            {{- if eq .Values.secret.database.driver "sqlite" }}
-            - name: data
-              mountPath: /var/lib/praxis-secret
-            {{- end }}
             - name: workload-identity
               mountPath: /run/secrets/praxis-secret/workload.key
               subPath: private-key
@@ -431,11 +371,6 @@ spec:
               subPath: token
               readOnly: true
       volumes:
-        {{- if eq .Values.secret.database.driver "sqlite" }}
-        - name: data
-          persistentVolumeClaim:
-            claimName: praxis-secret
-        {{- end }}
         - name: workload-identity
           secret:
             secretName: {{ required "secret.workloadIdentity.existingSecret is required" .Values.secret.workloadIdentity.existingSecret | quote }}

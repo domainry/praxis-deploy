@@ -50,18 +50,33 @@ spec:
       {{- end }}
       automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         runAsUser: 10002
         runAsGroup: 10002
         fsGroup: 10002
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: control
           image: {{ .Values.control.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: DATABASE_DRIVER
-              value: sqlite
-            - name: APP_DB_PATH
-              value: /var/lib/praxis-control/control.db
+              value: postgres
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "control.database.dsn.existingSecret is required" .Values.control.database.dsn.existingSecret | quote }}
+                  key: {{ .Values.control.database.dsn.secretKey | quote }}
+            {{- with .Values.control.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
             - name: IDENTITY_ENDPOINT
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT
@@ -70,6 +85,8 @@ spec:
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_AUDIENCE
               value: praxis-control
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
             - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
               value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
             - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
@@ -121,6 +138,10 @@ spec:
               value: {{ required "control.runtime.kubernetes.storageClass is required" .Values.control.runtime.kubernetes.storageClass | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_CLASS
               value: {{ required "control.runtime.kubernetes.runtimeClass is required" .Values.control.runtime.kubernetes.runtimeClass | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_CLUSTER_ISOLATION_PROFILE
+              value: {{ required "control.runtime.kubernetes.clusterIsolationProfile is required" .Values.control.runtime.kubernetes.clusterIsolationProfile | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_PROXY_ADDRESS
+              value: {{ required "control.runtime.kubernetes.egressBrokerClusterIP is required" .Values.control.runtime.kubernetes.egressBrokerClusterIP | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_NODE_SELECTOR_KEY
               value: {{ required "control.runtime.kubernetes.nodeSelectorKey is required" .Values.control.runtime.kubernetes.nodeSelectorKey | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_NODE_SELECTOR_VALUE
@@ -139,8 +160,6 @@ spec:
               value: {{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_NAMESPACE
               value: {{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace | quote }}
-            - name: PRAXIS_CONTROL_KUBERNETES_DNS_NAMESPACE
-              value: {{ required "control.runtime.kubernetes.dnsNamespace is required" .Values.control.runtime.kubernetes.dnsNamespace | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_POLICY_CONFIG_MAP
               value: praxis-runtime-egress-policy
             - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_DESTINATIONS

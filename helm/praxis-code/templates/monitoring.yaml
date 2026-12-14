@@ -1,0 +1,493 @@
+{{- $registries := .Values.monitoring.tenantRegistries }}
+{{- if and (or $registries.alertmanager $registries.prometheus $registries.grafana) (not $registries.existingSecret) }}
+{{- fail "monitoring.tenantRegistries.existingSecret is required for enabled tenant registries" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: praxis-monitoring-targets
+data:
+  targets.json: |
+    {"targets":[
+    {{- range $index, $target := .Values.monitoring.targets }}
+    {{- if not (hasKey $target "metricsEnabled") }}{{ fail "monitoring.targets[].metricsEnabled is required" }}{{- end }}
+    {{- if $index }},{{ end }}{"target_id":{{ required "monitoring.targets[].targetID is required" $target.targetID | quote }},"endpoint":{{ required "monitoring.targets[].endpoint is required" $target.endpoint | quote }},"audience":{{ required "monitoring.targets[].audience is required" $target.audience | quote }},"network_scope":{{ required "monitoring.targets[].networkScope is required" $target.networkScope | quote }},"metrics_enabled":{{ $target.metricsEnabled }} }
+    {{- end }}
+    ]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-monitoring
+spec:
+  replicas: {{ .Values.monitoring.replicas }}
+  selector:
+    matchLabels:
+      app: praxis-monitoring
+  template:
+    metadata:
+      labels:
+        app: praxis-monitoring
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if or $registries.alertmanager $registries.prometheus $registries.grafana }}
+      initContainers:
+        - name: prepare-tenant-registries
+          image: {{ required "monitoring.image is required" .Values.monitoring.image | quote }}
+          command: ["/usr/local/bin/praxis-monitoring"]
+          args:
+            {{- range $key := list "alertmanager" "prometheus" "grafana" }}
+            {{- if index $registries $key }}
+            - "--prepare-file"
+            - "/source/{{ $key }}.json:/prepared/{{ $key }}.json:0600"
+            {{- end }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tenant-registry-source
+              mountPath: /source
+              readOnly: true
+            - name: tenant-registries
+              mountPath: /prepared
+      {{- end }}
+      containers:
+        - name: monitoring
+          image: {{ required "monitoring.image is required" .Values.monitoring.image | quote }}
+          env:
+            - name: DATABASE_DRIVER
+              value: postgres
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "monitoring.database.dsn.existingSecret is required" .Values.monitoring.database.dsn.existingSecret | quote }}
+                  key: {{ required "monitoring.database.dsn.secretKey is required" .Values.monitoring.database.dsn.secretKey | quote }}
+            {{- with .Values.monitoring.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
+              value: /run/secrets/praxis-monitoring/browser-credential
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_MONITORING_DEVELOPMENT
+              value: "false"
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_MONITORING_WORKLOAD_KEY_ID
+              value: {{ required "monitoring.workloadIdentity.keyID is required" .Values.monitoring.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_MONITORING_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-monitoring/workload.key
+            - name: PRAXIS_MONITORING_SERVICE_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
+            - name: PRAXIS_MONITORING_TARGETS_FILE
+              value: /run/config/praxis-monitoring/targets.json
+            - name: PRAXIS_MONITORING_MANAGEMENT_ORIGINS
+              value: {{ required "monitoring.managementOrigins is required" .Values.monitoring.managementOrigins | join "," | quote }}
+            - name: PRAXIS_MONITORING_BIND_HOST
+              value: 0.0.0.0
+            {{- if or $registries.alertmanager $registries.prometheus $registries.grafana }}
+            {{- if $registries.alertmanager }}
+            - name: PRAXIS_MONITORING_ALERTMANAGER_REGISTRY_FILE
+              value: /run/config/praxis-monitoring/tenants/alertmanager.json
+            {{- end }}
+            {{- if $registries.prometheus }}
+            - name: PRAXIS_MONITORING_PROMETHEUS_REGISTRY_FILE
+              value: /run/config/praxis-monitoring/tenants/prometheus.json
+            {{- end }}
+            {{- if $registries.grafana }}
+            - name: PRAXIS_MONITORING_GRAFANA_REGISTRY_FILE
+              value: /run/config/praxis-monitoring/tenants/grafana.json
+            {{- end }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 31951
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: browser-identity
+              mountPath: /run/secrets/praxis-monitoring/browser-credential
+              subPath: credential
+              readOnly: true
+            - name: workload-identity
+              mountPath: /run/secrets/praxis-monitoring/workload.key
+              subPath: private-key
+              readOnly: true
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
+              readOnly: true
+            - name: target-registry
+              mountPath: /run/config/praxis-monitoring/targets.json
+              subPath: targets.json
+              readOnly: true
+            {{- if or $registries.alertmanager $registries.prometheus $registries.grafana }}
+            - name: tenant-registries
+              mountPath: /run/config/praxis-monitoring/tenants
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- if or $registries.alertmanager $registries.prometheus $registries.grafana }}
+        - name: tenant-registry-source
+          secret:
+            secretName: {{ $registries.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              {{- range $key := list "alertmanager" "prometheus" "grafana" }}
+              {{- if index $registries $key }}
+              - key: {{ $key }}.json
+                path: {{ $key }}.json
+              {{- end }}
+              {{- end }}
+        - name: tenant-registries
+          emptyDir:
+            medium: Memory
+        {{- end }}
+        - name: browser-identity
+          secret:
+            secretName: {{ required "monitoring.browserIdentity.existingSecret is required" .Values.monitoring.browserIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "monitoring.browserIdentity.credentialKey is required" .Values.monitoring.browserIdentity.credentialKey | quote }}
+                path: credential
+        - name: workload-identity
+          secret:
+            secretName: {{ required "monitoring.workloadIdentity.existingSecret is required" .Values.monitoring.workloadIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "monitoring.workloadIdentity.privateKeyKey is required" .Values.monitoring.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: identity-trust-bundle
+          configMap:
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
+        - name: target-registry
+          configMap:
+            name: praxis-monitoring-targets
+            defaultMode: 0440
+            items:
+              - key: targets.json
+                path: targets.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-monitoring
+spec:
+  selector:
+    app: praxis-monitoring
+  ports:
+    - name: http
+      port: 31951
+      targetPort: http
+{{- if .Values.monitoring.prometheus.enabled }}
+{{- $prometheusImage := required "monitoring.prometheus.image is required" .Values.monitoring.prometheus.image }}
+{{- if not (regexMatch "^.+@sha256:[a-f0-9]{64}$" $prometheusImage) }}{{ fail "monitoring.prometheus.image must use an immutable sha256 digest" }}{{- end }}
+{{- $alertmanager := .Values.monitoring.prometheus.alertmanager }}
+{{- $alertmanagerAddress := "" }}
+{{- $alertmanagerHTTP := dict }}
+{{- if $alertmanager.endpoint }}
+{{- $originPattern := `^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?(:443)?$` }}
+{{- if not (regexMatch $originPattern $alertmanager.endpoint) }}{{ fail "monitoring.prometheus.alertmanager.endpoint must be a bare HTTPS origin with a DNS name on port 443" }}{{- end }}
+{{- $alertmanagerAddress = trimPrefix "https://" $alertmanager.endpoint }}
+{{- $alertmanagerHTTP = dict "scheme" "https" "authorization" (dict "type" "Bearer" "credentials_file" "/run/secrets/praxis-alertmanager/token") "follow_redirects" false "proxy_from_environment" false }}
+{{- if $alertmanager.caConfigMap }}
+{{- $_ := set $alertmanagerHTTP "tls_config" (dict "ca_file" "/run/config/praxis-alertmanager/ca.crt") }}
+{{- end }}
+{{- else if or $alertmanager.existingSecret $alertmanager.caConfigMap }}
+{{- fail "monitoring.prometheus.alertmanager.endpoint is required when an Alertmanager Secret or CA is configured" }}
+{{- end }}
+{{- $metricsTargets := list }}
+{{- range $target := .Values.monitoring.targets }}
+{{- if $target.metricsEnabled }}{{- $metricsTargets = append $metricsTargets $target }}{{- end }}
+{{- end }}
+{{- if eq (len $metricsTargets) 0 }}{{ fail "monitoring.prometheus requires at least one metrics-enabled target" }}{{- end }}
+{{- $prometheusConfig := include "praxis-code.prometheus.config" (dict "alertmanagerAddress" $alertmanagerAddress "alertmanagerHTTP" $alertmanagerHTTP "metricsTargets" $metricsTargets) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: praxis-prometheus
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ required "monitoring.prometheus.storage is required" .Values.monitoring.prometheus.storage }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: praxis-prometheus
+data:
+  prometheus.yml: |{{ $prometheusConfig | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-prometheus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: praxis-prometheus
+  template:
+    metadata:
+      labels:
+        app: praxis-prometheus
+      annotations:
+        checksum/prometheus-config: {{ $prometheusConfig | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        fsGroup: 10002
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: observability-assets
+          image: {{ required "monitoring.image is required" .Values.monitoring.image | quote }}
+          command: ["/usr/local/bin/praxis-monitoring"]
+          args:
+            - "--prepare-dir"
+            - "/work/scrape-volume/scrapes:0700"
+            - "--prepare-file"
+            - "/usr/share/praxis-monitoring/observability/prometheus/praxis-monitoring-rules.yaml:/work/rules/praxis-monitoring-rules.yaml:0444"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: rules
+              mountPath: /work/rules
+            - name: scrape-credentials
+              mountPath: /work/scrape-volume
+      containers:
+        - name: prometheus
+          image: {{ $prometheusImage | quote }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - {{ printf "--storage.tsdb.retention.time=%s" (required "monitoring.prometheus.retentionTime is required" .Values.monitoring.prometheus.retentionTime) | quote }}
+            - {{ printf "--storage.tsdb.retention.size=%s" (required "monitoring.prometheus.retentionSize is required" .Values.monitoring.prometheus.retentionSize) | quote }}
+            - --enable-feature=exemplar-storage
+            - --web.listen-address=0.0.0.0:9090
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+              readOnly: true
+            - name: rules
+              mountPath: /etc/prometheus/rules
+              readOnly: true
+            - name: scrape-credentials
+              mountPath: /run/secrets/praxis-prometheus
+              readOnly: true
+            {{- if $alertmanagerAddress }}
+            - name: alertmanager-token
+              mountPath: /run/secrets/praxis-alertmanager
+              readOnly: true
+            {{- if $alertmanager.caConfigMap }}
+            - name: alertmanager-ca
+              mountPath: /run/config/praxis-alertmanager
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            - name: data
+              mountPath: /prometheus
+            - name: tmp
+              mountPath: /tmp
+        - name: scrape-credentials
+          image: {{ required "monitoring.image is required" .Values.monitoring.image | quote }}
+          command: ["/usr/local/bin/praxis-prometheus-scraper"]
+          env:
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_MONITORING_DEVELOPMENT
+              value: "false"
+            - name: PRAXIS_MONITORING_TARGETS_FILE
+              value: /run/config/praxis-monitoring/targets.json
+            - name: PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_KEY_ID
+              value: {{ required "monitoring.prometheus.scraperWorkloadIdentity.keyID is required" .Values.monitoring.prometheus.scraperWorkloadIdentity.keyID | quote }}
+            - name: PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-prometheus-scraper/workload.key
+            - name: PRAXIS_PROMETHEUS_SCRAPE_CREDENTIALS_DIR
+              value: /run/praxis-scrape-volume/scrapes
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scraper-workload-identity
+              mountPath: /run/secrets/praxis-prometheus-scraper/workload.key
+              subPath: private-key
+              readOnly: true
+            - name: target-registry
+              mountPath: /run/config/praxis-monitoring/targets.json
+              subPath: targets.json
+              readOnly: true
+            - name: scrape-credentials
+              mountPath: /run/praxis-scrape-volume
+      volumes:
+        - name: config
+          configMap:
+            name: praxis-prometheus
+            defaultMode: 0444
+        - name: rules
+          emptyDir: {}
+        - name: scrape-credentials
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- if $alertmanagerAddress }}
+        - name: alertmanager-token
+          secret:
+            secretName: {{ required "monitoring.prometheus.alertmanager.existingSecret is required" $alertmanager.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "monitoring.prometheus.alertmanager.tokenKey is required" $alertmanager.tokenKey | quote }}
+                path: token
+        {{- if $alertmanager.caConfigMap }}
+        - name: alertmanager-ca
+          configMap:
+            name: {{ $alertmanager.caConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
+        {{- end }}
+        - name: scraper-workload-identity
+          secret:
+            secretName: {{ required "monitoring.prometheus.scraperWorkloadIdentity.existingSecret is required" .Values.monitoring.prometheus.scraperWorkloadIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "monitoring.prometheus.scraperWorkloadIdentity.privateKeyKey is required" .Values.monitoring.prometheus.scraperWorkloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: target-registry
+          configMap:
+            name: praxis-monitoring-targets
+            defaultMode: 0440
+            items:
+              - key: targets.json
+                path: targets.json
+        - name: data
+          persistentVolumeClaim:
+            claimName: praxis-prometheus
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-prometheus
+spec:
+  selector:
+    app: praxis-prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+{{- end }}
+
+{{- define "praxis-code.prometheus.config" -}}
+global:
+  scrape_interval: 30s
+  scrape_timeout: 8s
+  evaluation_interval: 30s
+rule_files:
+  - /etc/prometheus/rules/praxis-monitoring-rules.yaml
+{{- if .alertmanagerAddress }}
+alerting:
+  alertmanagers:
+    - api_version: v2
+      timeout: 8s
+      static_configs:
+        - targets: [{{ .alertmanagerAddress | quote }}]
+      {{- toYaml .alertmanagerHTTP | nindent 6 }}
+{{- end }}
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [127.0.0.1:9090]
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+{{- if .alertmanagerAddress }}
+  - job_name: alertmanager
+    static_configs:
+      - targets: [{{ .alertmanagerAddress | quote }}]
+    {{- toYaml .alertmanagerHTTP | nindent 4 }}
+{{- end }}
+{{- range $target := .metricsTargets }}
+{{- $parsed := urlParse (required "monitoring.targets[].endpoint is required" $target.endpoint) }}
+{{- $path := trimSuffix "/" (get $parsed "path") }}
+  - job_name: {{ printf "praxis-%s" (required "monitoring.targets[].targetID is required" $target.targetID) | quote }}
+    scheme: {{ get $parsed "scheme" | quote }}
+    metrics_path: {{ printf "%s/metrics" $path | quote }}
+    static_configs:
+      - targets: [{{ get $parsed "host" | quote }}]
+    authorization:
+      type: Bearer
+      credentials_file: {{ printf "/run/secrets/praxis-prometheus/scrapes/%s.token" $target.targetID | quote }}
+    follow_redirects: false
+    enable_http2: true
+    proxy_from_environment: false
+{{- end }}
+{{- end }}

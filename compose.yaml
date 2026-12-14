@@ -24,14 +24,20 @@ services:
         condition: service_healthy
       secret:
         condition: service_healthy
+      model:
+        condition: service_healthy
+      guard:
+        condition: service_healthy
       git-broker:
         condition: service_healthy
       control:
         condition: service_healthy
       console:
         condition: service_healthy
+      monitoring:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31800/ready"]
+      test: ["CMD", "/app/bin/praxis-console", "--healthcheck", "http://127.0.0.1:31800/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -44,8 +50,8 @@ services:
       APP_ENV: development
       HTTP_BIND_HOST: 0.0.0.0
       PORT: 31810
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-identity/identity.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_IDENTITY_DATABASE_DSN:?set PRAXIS_IDENTITY_DATABASE_DSN}
       AUTH_ISSUER: http://localhost:31810
       AUTH_AUDIENCE: praxis-runtime
       AUTH_DEFAULT_PASSWORD: Domainry!123
@@ -66,6 +72,20 @@ services:
       PRAXIS_RUNTIME_AUDIENCE_TOKEN_TTL: 15m
       PRAXIS_RUNTIME_SIGNING_KEY_FILE: /run/secrets/praxis-identity/runtime-signing-key
       PRAXIS_SERVICE_WORKLOADS_FILE: /run/config/praxis-identity/service-workloads.json
+      PRAXIS_CONTROL_SERVICE_ENDPOINT: http://control:31900
+      PRAXIS_CONTROL_DEVELOPMENT_HTTP_HOST: control
+      PRAXIS_IDENTITY_MONITORING_SERVICE_ENDPOINT: http://monitoring:31951
+      PRAXIS_IDENTITY_MONITORING_DEVELOPMENT_HTTP_HOST: monitoring
+      PRAXIS_IDENTITY_SECRET_SERVICE_ENDPOINT: http://secret:31942
+      PRAXIS_IDENTITY_SECRET_DEVELOPMENT_HTTP_HOST: secret
+      PRAXIS_IDENTITY_USAGE_SERVICE_ENDPOINT: http://usage:31941
+      PRAXIS_IDENTITY_USAGE_DEVELOPMENT_HTTP_HOST: usage
+      PRAXIS_IDENTITY_GATEWAY_SERVICE_ENDPOINT: http://model:31940
+      PRAXIS_IDENTITY_GATEWAY_DEVELOPMENT_HTTP_HOST: model
+      PRAXIS_IDENTITY_GUARD_SERVICE_ENDPOINT: http://guard:31930
+      PRAXIS_IDENTITY_GUARD_DEVELOPMENT_HTTP_HOST: guard
+      PRAXIS_IDENTITY_CONTROL_WORKLOAD_KEY_ID: ${PRAXIS_IDENTITY_CONTROL_WORKLOAD_KEY_ID:?set PRAXIS_IDENTITY_CONTROL_WORKLOAD_KEY_ID}
+      PRAXIS_IDENTITY_CONTROL_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-identity/control-workload.key
       PRAXIS_IDENTITY_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
     networks:
       default:
@@ -76,8 +96,9 @@ services:
       - identity-data:/var/lib/praxis-identity
       - ${PRAXIS_IDENTITY_SIGNING_KEY_FILE:?set PRAXIS_IDENTITY_SIGNING_KEY_FILE}:/run/secrets/praxis-identity/runtime-signing-key:ro
       - ${PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE:?set PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE}:/run/config/praxis-identity/service-workloads.json:ro
+      - ${PRAXIS_IDENTITY_CONTROL_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_IDENTITY_CONTROL_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-identity/control-workload.key:ro
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31810/ready"]
+      test: ["CMD", "/usr/local/bin/praxis-identity", "--healthcheck", "http://127.0.0.1:31810/ready"]
       interval: 10s
       timeout: 2s
       retries: 12
@@ -90,9 +111,12 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:31930:31930"
+    networks:
+      - default
+      - edge
     environment:
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-llm-guard/guard.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_LLM_GUARD_DATABASE_DSN:?set PRAXIS_LLM_GUARD_DATABASE_DSN}
       PRAXIS_LLM_GUARD_LISTEN_HOST: 0.0.0.0
       PRAXIS_LLM_GUARD_DATA_DIR: /var/lib/praxis-llm-guard
       PRAXIS_LLM_GUARD_SIGNING_KEY_FILE: /run/secrets/praxis-llm-guard/admission-signing.key
@@ -112,7 +136,7 @@ services:
       - ${PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-llm-guard/workload.key:ro
       - ${PRAXIS_LLM_GUARD_SIGNING_KEY_FILE:?set PRAXIS_LLM_GUARD_SIGNING_KEY_FILE}:/run/secrets/praxis-llm-guard/admission-signing.key:ro
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31930/ready"]
+      test: ["CMD", "/usr/local/bin/praxis-llm-guard", "--healthcheck", "http://127.0.0.1:31930/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -128,13 +152,16 @@ services:
       - "${PRAXIS_IDENTITY_RUNTIME_ISSUER:?set PRAXIS_IDENTITY_RUNTIME_ISSUER}"
       - "--identity-trust-bundle"
       - "/run/praxis/identity-jwks.json"
+      - "--monitoring-token-file"
+      - "/run/secrets/praxis-relay/monitoring-token"
     restart: unless-stopped
     ports:
       - "0.0.0.0:31910:31910"
     volumes:
       - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/praxis/identity-jwks.json:ro
+      - ${PRAXIS_RELAY_MONITORING_TOKEN_FILE:?set PRAXIS_RELAY_MONITORING_TOKEN_FILE}:/run/secrets/praxis-relay/monitoring-token:ro
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31910/health"]
+      test: ["CMD", "/usr/local/bin/praxis-relay", "--healthcheck", "http://127.0.0.1:31910/health"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -144,8 +171,8 @@ services:
     image: ${PRAXIS_LLM_GATEWAY_IMAGE}
     restart: unless-stopped
     environment:
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-llm-gateway/gateway.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_MODEL_DATABASE_DSN:?set PRAXIS_MODEL_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
       IDENTITY_ISSUER: http://localhost:31810
       IDENTITY_AUDIENCE: praxis-llm-gateway
@@ -171,6 +198,9 @@ services:
       PRAXIS_LLM_GATEWAY_BIND_HOST: 0.0.0.0
     ports:
       - "0.0.0.0:31940:31940"
+    networks:
+      - default
+      - edge
     volumes:
       - model-data:/var/lib/praxis-llm-gateway
       - ${PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-llm-gateway/workload.key:ro
@@ -187,7 +217,7 @@ services:
       guard:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31940/ready"]
+      test: ["CMD", "/usr/local/bin/praxis-llm-gateway", "--healthcheck", "http://127.0.0.1:31940/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -197,8 +227,8 @@ services:
     image: ${PRAXIS_GIT_BROKER_IMAGE:?set PRAXIS_GIT_BROKER_IMAGE}
     restart: unless-stopped
     environment:
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-git-broker/broker.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_GIT_BROKER_DATABASE_DSN:?set PRAXIS_GIT_BROKER_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
       PRAXIS_GIT_BROKER_DEVELOPMENT: "true"
       PRAXIS_GIT_BROKER_DEVELOPMENT_PUBLIC_HOST: praxis-git-broker
@@ -225,7 +255,7 @@ services:
       secret:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31950/ready"]
+      test: ["CMD", "/praxis-git-broker", "--healthcheck", "http://127.0.0.1:31950/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -234,8 +264,8 @@ services:
     image: ${PRAXIS_LLM_USAGE_IMAGE}
     restart: unless-stopped
     environment:
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-llm-usage/usage.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_USAGE_DATABASE_DSN:?set PRAXIS_USAGE_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
       IDENTITY_ISSUER: http://localhost:31810
       PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
@@ -259,7 +289,7 @@ services:
       identity:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31941/ready"]
+      test: ["CMD", "/usr/local/bin/praxis-llm-usage", "--healthcheck", "http://127.0.0.1:31941/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -268,8 +298,8 @@ services:
     image: ${PRAXIS_SECRET_IMAGE}
     restart: unless-stopped
     environment:
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-secret/secret.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_SECRET_DATABASE_DSN:?set PRAXIS_SECRET_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
       IDENTITY_ISSUER: http://localhost:31810
       IDENTITY_AUDIENCE: praxis-secret
@@ -300,7 +330,7 @@ services:
       identity:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31942/ready"]
+      test: ["CMD", "/usr/local/bin/praxis-secret", "--healthcheck", "http://127.0.0.1:31942/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -309,12 +339,14 @@ services:
     image: ${PRAXIS_CONTROL_IMAGE}
     restart: unless-stopped
     environment:
-      DATABASE_DRIVER: sqlite
-      APP_DB_PATH: /var/lib/praxis-control/control.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_CONTROL_DATABASE_DSN:?set PRAXIS_CONTROL_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
-      PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT: http://praxis-identity:31810
+      PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT: http://identity:31810
+      PRAXIS_CONTROL_RUNTIME_IDENTITY_PUBLIC_ORIGIN: http://praxis-identity:31810
       IDENTITY_ISSUER: http://localhost:31810
       IDENTITY_AUDIENCE: praxis-control
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
       PRAXIS_CONTROL_BIND_HOST: 0.0.0.0
       PRAXIS_CONTROL_DEVELOPMENT: "true"
       PRAXIS_CONTROL_DEVELOPMENT_IDENTITY_HOST: identity
@@ -351,7 +383,7 @@ services:
       guard:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31900/ready"]
+      test: ["CMD", "/usr/local/bin/praxis-control", "--healthcheck", "http://127.0.0.1:31900/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -364,10 +396,14 @@ services:
       IDENTITY_ENDPOINT: http://identity:31810
       IDENTITY_ISSUER: http://localhost:31810
       IDENTITY_AUDIENCE: praxis-console
+      EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID: tenant-default
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_CONSOLE_SERVICE_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
       IDENTITY_BROWSER_APPLICATION_CREDENTIAL: praxis-console-local-browser-credential-2026
       PORT: 31800
       HTTP_BIND_HOST: 0.0.0.0
-      APP_DB_PATH: /app/data/console.db
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_CONSOLE_DATABASE_DSN:?set PRAXIS_CONSOLE_DATABASE_DSN}
       UPLOAD_DIR: /app/data/uploads
       DELIVERY_ATTACHMENT_STORAGE_PATH: /app/data/delivery-attachments
       AUTH_DEFAULT_PASSWORD: Domainry!123
@@ -378,7 +414,6 @@ services:
       INITIAL_TENANT_ADMIN_LOGIN_ID: admin@example.com
       INITIAL_TENANT_ADMIN_NAME: Administrator
       INITIAL_TENANT_CREDENTIAL_FILE: /app/data/initial-tenant-credential.json
-      PRAXIS_CONSOLE_INTERNAL_ENDPOINT: ${PRAXIS_CONSOLE_INTERNAL_ENDPOINT:-http://127.0.0.1:31800}
       PRAXIS_CODE_SESSION_PUBLIC_URL: ${PRAXIS_CODE_SESSION_PUBLIC_URL:-http://localhost:31800/}
       IDENTITY_BROWSER_RETURN_URLS: ${PRAXIS_CONSOLE_BROWSER_RETURN_URLS:-http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback}
       PRAXIS_CONSOLE_MODULE_CATALOG_FILE: /run/config/praxis-console/catalog.json
@@ -394,16 +429,168 @@ services:
       - ${PRAXIS_CONSOLE_MODULE_CATALOG_FILE:?set PRAXIS_CONSOLE_MODULE_CATALOG_FILE}:/run/config/praxis-console/catalog.json:ro
       - ${PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE:?set PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE}:/run/config/praxis-console/catalog.sig:ro
       - ${PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE:?set PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE}:/run/config/praxis-console/catalog.pub:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
     depends_on:
       identity:
         condition: service_healthy
       control:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31800/ready"]
+      test: ["CMD", "/app/bin/praxis-console", "--healthcheck", "http://127.0.0.1:31800/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
+
+  monitoring:
+    image: ${PRAXIS_MONITORING_IMAGE:?set PRAXIS_MONITORING_IMAGE}
+    restart: unless-stopped
+    environment:
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_MONITORING_DATABASE_DSN:?set PRAXIS_MONITORING_DATABASE_DSN}
+      IDENTITY_ENDPOINT: http://identity:31810
+      IDENTITY_ISSUER: http://localhost:31810
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
+      PRAXIS_MONITORING_DEVELOPMENT: "true"
+      PRAXIS_MONITORING_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_MONITORING_WORKLOAD_KEY_ID: ${PRAXIS_MONITORING_WORKLOAD_KEY_ID:?set PRAXIS_MONITORING_WORKLOAD_KEY_ID}
+      PRAXIS_MONITORING_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-monitoring/workload.key
+      PRAXIS_MONITORING_SERVICE_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+      PRAXIS_MONITORING_TARGETS_FILE: /run/config/praxis-monitoring/targets.json
+      PRAXIS_MONITORING_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+      PRAXIS_MONITORING_BIND_HOST: 0.0.0.0
+    networks:
+      - default
+      - edge
+    volumes:
+      - monitoring-data:/var/lib/praxis-monitoring
+      - ${PRAXIS_MONITORING_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_MONITORING_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-monitoring/workload.key:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
+      - ${PRAXIS_MONITORING_TARGETS_FILE:?set PRAXIS_MONITORING_TARGETS_FILE}:/run/config/praxis-monitoring/targets.json:ro
+    depends_on:
+      control:
+        condition: service_healthy
+      identity:
+        condition: service_healthy
+      console:
+        condition: service_healthy
+      model:
+        condition: service_healthy
+      usage:
+        condition: service_healthy
+      secret:
+        condition: service_healthy
+      guard:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/praxis-monitoring", "--healthcheck", "http://127.0.0.1:31951/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 12
+
+  prometheus-volume-init:
+    image: ${PRAXIS_MONITORING_IMAGE:?set PRAXIS_MONITORING_IMAGE}
+    user: "0:0"
+    read_only: true
+    network_mode: none
+    entrypoint: ["/usr/local/bin/praxis-monitoring"]
+    command:
+      - "--prepare-dir"
+      - "/run/praxis-scrapes:0700:10001:10001"
+      - "--prepare-dir"
+      - "/prometheus:0700:10001:10001"
+      - "--prepare-dir"
+      - "/rules:0755:10001:10001"
+      - "--prepare-file"
+      - "/usr/share/praxis-monitoring/observability/prometheus/praxis-monitoring-rules.yaml:/rules/praxis-monitoring-rules.yaml:0444:10001:10001"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - prometheus-scrape-credentials:/run/praxis-scrapes
+      - prometheus-rules:/rules
+      - prometheus-data:/prometheus
+    restart: "no"
+
+  prometheus-scrape-credentials:
+    image: ${PRAXIS_MONITORING_IMAGE:?set PRAXIS_MONITORING_IMAGE}
+    user: "10001:10001"
+    read_only: true
+    entrypoint: ["/usr/local/bin/praxis-prometheus-scraper"]
+    environment:
+      IDENTITY_ENDPOINT: http://identity:31810
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
+      PRAXIS_MONITORING_DEVELOPMENT: "true"
+      PRAXIS_MONITORING_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_MONITORING_TARGETS_FILE: /run/config/praxis-monitoring/targets.json
+      PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_KEY_ID: ${PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_KEY_ID:?set PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_KEY_ID}
+      PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-prometheus-scraper/workload.key
+      PRAXIS_PROMETHEUS_SCRAPE_CREDENTIALS_DIR: /run/praxis-scrapes
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - prometheus-scrape-credentials:/run/praxis-scrapes
+      - ${PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_PROMETHEUS_SCRAPER_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-prometheus-scraper/workload.key:ro
+      - ${PRAXIS_MONITORING_TARGETS_FILE:?set PRAXIS_MONITORING_TARGETS_FILE}:/run/config/praxis-monitoring/targets.json:ro
+    depends_on:
+      prometheus-volume-init:
+        condition: service_completed_successfully
+      identity:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/usr/local/bin/praxis-monitoring",
+          "--check-nonempty",
+          "/run/praxis-scrapes/control.token",
+          "/run/praxis-scrapes/console.token",
+          "/run/praxis-scrapes/identity.token",
+          "/run/praxis-scrapes/llm-gateway.token",
+          "/run/praxis-scrapes/secret.token",
+          "/run/praxis-scrapes/llm-usage.token",
+          "/run/praxis-scrapes/llm-guard.token",
+        ]
+      interval: 10s
+      timeout: 2s
+      retries: 12
+    restart: unless-stopped
+
+  prometheus:
+    image: ${PRAXIS_PROMETHEUS_IMAGE:?set PRAXIS_PROMETHEUS_IMAGE}
+    user: "10001:10001"
+    read_only: true
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=10GB
+      - --enable-feature=exemplar-storage
+      - --web.listen-address=0.0.0.0:9090
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=0700,uid=10001,gid=10001
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-rules:/etc/prometheus/rules:ro
+      - prometheus-scrape-credentials:/run/secrets/praxis-prometheus-scrapes:ro
+      - prometheus-data:/prometheus
+    networks:
+      - default
+    depends_on:
+      prometheus-volume-init:
+        condition: service_completed_successfully
+      prometheus-scrape-credentials:
+        condition: service_healthy
+    restart: unless-stopped
 
   node:
     image: ${PRAXIS_NODE_IMAGE}
@@ -411,6 +598,8 @@ services:
       - "--development"
       - "--data-dir"
       - "/var/lib/praxis-node"
+      - "--database-dsn-file"
+      - "/run/secrets/praxis-node-postgres/dsn"
       - "--node-id"
       - "node-docker-local"
       - "--control-url"
@@ -445,9 +634,9 @@ services:
       - "praxis-git-broker-development"
     restart: unless-stopped
     environment:
-      PRAXIS_WORKSPACE_VOLUME_DRIVER: ${PRAXIS_WORKSPACE_VOLUME_DRIVER:-}
-      PRAXIS_WORKSPACE_VOLUME_QUOTA_OPTION: ${PRAXIS_WORKSPACE_VOLUME_QUOTA_OPTION:-}
-      PRAXIS_WORKSPACE_VOLUME_OPTIONS: ${PRAXIS_WORKSPACE_VOLUME_OPTIONS:-[]}
+      PRAXIS_RUNTIME_VOLUME_DRIVER: ${PRAXIS_RUNTIME_VOLUME_DRIVER:-}
+      PRAXIS_RUNTIME_VOLUME_QUOTA_OPTION: ${PRAXIS_RUNTIME_VOLUME_QUOTA_OPTION:-}
+      PRAXIS_RUNTIME_VOLUME_OPTIONS: ${PRAXIS_RUNTIME_VOLUME_OPTIONS:-[]}
     depends_on:
       control:
         condition: service_healthy
@@ -459,6 +648,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - node-data:/var/lib/praxis-node
+      - ${PRAXIS_NODE_DATABASE_DSN_FILE:?set PRAXIS_NODE_DATABASE_DSN_FILE}:/run/secrets/praxis-node-postgres/dsn:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-node-enrollment-key:ro
       - ${PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE:?set PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE}:/run/config/praxis-control/command-trust-bundle.json:ro
@@ -474,6 +664,15 @@ volumes:
   usage-data:
   secret-data:
   git-broker-data:
+  monitoring-data:
+  prometheus-data:
+  prometheus-rules:
+  prometheus-scrape-credentials:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: mode=0700,uid=10001,gid=10001
 
 networks:
   edge:

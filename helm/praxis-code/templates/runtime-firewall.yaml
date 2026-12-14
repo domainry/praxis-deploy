@@ -1,0 +1,58 @@
+{{- if ne .Values.control.runtime.driver "kubernetes" }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: praxis-runtime-firewall
+spec:
+  selector:
+    matchLabels:
+      app: praxis-runtime-firewall
+  template:
+    metadata:
+      labels:
+        app: praxis-runtime-firewall
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: true
+      terminationGracePeriodSeconds: 5
+      nodeSelector:
+        {{ required "node.hostNodeSelectorKey is required" .Values.node.hostNodeSelectorKey | quote }}: {{ required "node.hostNodeSelectorValue is required" .Values.node.hostNodeSelectorValue | quote }}
+      tolerations:
+        - key: {{ required "node.hostTolerationKey is required" .Values.node.hostTolerationKey | quote }}
+          operator: Equal
+          value: {{ required "node.hostTolerationValue is required" .Values.node.hostTolerationValue | quote }}
+          effect: NoSchedule
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: runtime-firewall
+          image: {{ .Values.node.image | quote }}
+          command:
+            - "/bin/sh"
+            - "-ec"
+            - "while /usr/local/libexec/praxis-runtime-firewall; do sleep 15; done; exit 1"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_ADMIN"]
+          volumeMounts:
+            - name: runtime-firewall
+              mountPath: /run/praxis-runtime-firewall
+      volumes:
+        - name: runtime-firewall
+          hostPath:
+            path: /run/praxis-runtime-firewall
+            type: DirectoryOrCreate
+{{- end }}

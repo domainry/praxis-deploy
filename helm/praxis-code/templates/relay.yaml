@@ -13,9 +13,43 @@ spec:
         app: praxis-relay
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        fsGroup: 10002
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-monitoring-token
+          image: {{ .Values.relay.image | quote }}
+          command: ["/usr/local/bin/praxis-relay"]
+          args:
+            - "--prepare-file"
+            - "/source/token"
+            - "/prepared/monitoring-token"
+            - "0400"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: monitoring-token-source
+              mountPath: /source/token
+              subPath: token
+              readOnly: true
+            - name: monitoring-token
+              mountPath: /prepared
       containers:
         - name: relay
           image: {{ .Values.relay.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           args:
             - "--listen"
             - "0.0.0.0:31910"
@@ -25,6 +59,8 @@ spec:
             - {{ required "relay.identityIssuer is required" .Values.relay.identityIssuer | quote }}
             - "--identity-trust-bundle"
             - "/run/praxis/identity-jwks.json"
+            - "--monitoring-token-file"
+            - "/run/secrets/praxis-relay/monitoring-token"
           ports:
             - name: http
               containerPort: 31910
@@ -33,6 +69,13 @@ spec:
               mountPath: /run/praxis/identity-jwks.json
               subPath: identity-jwks.json
               readOnly: true
+            - name: monitoring-token
+              mountPath: /run/secrets/praxis-relay
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
           readinessProbe:
             httpGet:
               path: /health
@@ -45,6 +88,16 @@ spec:
             items:
               - key: {{ required "relay.identityTrustBundle.configMapKey is required" .Values.relay.identityTrustBundle.configMapKey | quote }}
                 path: identity-jwks.json
+        - name: monitoring-token-source
+          secret:
+            secretName: {{ required "relay.monitoringToken.existingSecret is required" .Values.relay.monitoringToken.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ required "relay.monitoringToken.secretKey is required" .Values.relay.monitoringToken.secretKey | quote }}
+                path: token
+        - name: monitoring-token
+          emptyDir:
+            medium: Memory
 ---
 apiVersion: v1
 kind: Service

@@ -1,18 +1,20 @@
 {
-  "version": "0.1.3",
-  "protocolVersion": "7.0.0",
+  "version": "0.1.4",
+  "protocolVersion": "9.6.0",
   "images": {
-    "identity": "ghcr.io/domainry/praxis-identity:0.1.3",
-    "control": "ghcr.io/domainry/praxis-control:0.1.3",
-    "guard": "ghcr.io/domainry/praxis-llm-guard:0.1.3",
-    "model": "ghcr.io/domainry/praxis-llm-gateway:0.1.3",
-    "gitBroker": "ghcr.io/domainry/praxis-git-broker:0.1.0",
-    "node": "ghcr.io/domainry/praxis-node:0.1.3",
-    "console": "ghcr.io/domainry/praxis-console:0.1.3",
-    "relay": "ghcr.io/domainry/praxis-relay:0.1.3",
-    "runtime": "ghcr.io/domainry/praxis-code-runtime:0.1.3",
-    "secret": "ghcr.io/domainry/praxis-secret:0.1.3",
-    "usage": "ghcr.io/domainry/praxis-llm-usage:0.1.3"
+    "identity": "ghcr.io/domainry/praxis-identity:0.1.4@sha256:92226a733759c0dfc7258cc3af26182b270a73ac3651385e3fe827bc50656114",
+    "control": "ghcr.io/domainry/praxis-control:0.1.4@sha256:88bc1b125771f262524150d9acd9cbcebb5200ac72b37b5c4e84d2960db91e56",
+    "guard": "ghcr.io/domainry/praxis-llm-guard:0.1.4@sha256:4380862918256f09202c881db8b063a822f9449d09f65d12ce1c368e1d3a82ba",
+    "model": "ghcr.io/domainry/praxis-llm-gateway:0.1.4@sha256:a7834d9f78ad00b87064766a286f707ce4097f0960314fae14bc8a05423a7d79",
+    "gitBroker": "ghcr.io/domainry/praxis-git-broker:0.1.4@sha256:4d32559fdc2f36573b1e3a890229c6392423731126566c8937c3c364e65326af",
+    "node": "ghcr.io/domainry/praxis-node:0.1.4@sha256:aea6b833bea6a9ef5879a44c60c50ebccb8cbd9697e8529fc2a2aed47997b21a",
+    "console": "ghcr.io/domainry/praxis-console:0.1.4@sha256:6356625f6a78122e3cdf96198d12a56020ba2525f3a1af47ac87a827306cc513",
+    "monitoring": "ghcr.io/domainry/praxis-monitoring:0.1.4@sha256:f64e480e17fea1e6e14f7d9569e38e2a4b0bcbf3a9e9b8359c7d8460a3eef17e",
+    "relay": "ghcr.io/domainry/praxis-relay:0.1.4@sha256:d32468905fa315fbec9113bb05ebd717788f97e46f0258879958b51d82558364",
+    "runtime": "ghcr.io/domainry/praxis-code-runtime:0.1.4@sha256:7bf96e2432bfd05b186765a35daff0213f4779dd11ca9f737713ae1d49448356",
+    "secret": "ghcr.io/domainry/praxis-secret:0.1.4@sha256:038a987e4af38e1fb80d275127cc6c14ce6e164fb608c5ba93cc903b6ccfd45f",
+    "usage": "ghcr.io/domainry/praxis-llm-usage:0.1.4@sha256:136c037b86f38fb93e498fcc4743671e6c3ed822a14cef2cc29cf35c9265969c",
+    "prometheus": "ghcr.io/domainry/praxis-prometheus:0.1.4@sha256:300e69ba0b73755e224f3b5901c872f9788699a84a23e7507e48eebb7b5488e4"
   },
   "runtime": {
     "workspacePath": "/workspaces",

@@ -13,27 +13,90 @@
     Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'"
   }
 
-  @sourceModules path /praxis/modules/*
-  header @sourceModules Cache-Control "public, max-age=31536000, immutable"
+  @identityManagement path /api/identity-management/v1/* /api/identity/v1/webauthn/* /api/identity/v1/break-glass/*
+  handle @identityManagement {
+    reverse_proxy identity:31810 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
 
-  @identity path /praxis/modules/praxis-identity/* /praxis/management/* /api/identity/v1/auth/*
+  @identity path /praxis/modules/praxis-identity/* /api/identity/v1/auth/*
   handle @identity {
     reverse_proxy identity:31810
   }
 
   @usage path /praxis/modules/praxis-llm-usage/* /api/usage-management/v1/* /api/usage/v1/auth/*
   handle @usage {
-    reverse_proxy usage:31941
+    reverse_proxy usage:31941 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
   }
 
   @secret path /praxis/modules/praxis-secret/* /api/secret-management/v1/* /api/secret/v1/auth/*
   handle @secret {
-    reverse_proxy secret:31942
+    reverse_proxy secret:31942 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
+  @model path /praxis/modules/praxis-llm-gateway/* /api/model-management/v1/* /api/model/v1/auth/*
+  handle @model {
+    reverse_proxy model:31940 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
+  @guard path /praxis/modules/praxis-llm-guard/* /api/guard-management/v1/* /api/guard/v1/auth/*
+  handle @guard {
+    reverse_proxy guard:31930 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
+  @monitoring path /praxis/modules/praxis-monitoring/* /api/monitoring-management/v1/* /api/monitoring/v1/auth/*
+  handle @monitoring {
+    reverse_proxy monitoring:31951 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
+  @consoleMonitoring path /console/internal/monitoring/v2/* /console/metrics /api/console/observations
+  handle @consoleMonitoring {
+    reverse_proxy console:31800 {
+      header_up -Cookie
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
   }
 
   @control path /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
   handle @control {
-    reverse_proxy control:31900
+    reverse_proxy control:31900 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
   }
 
   @gitBroker path /api/git/v1/*

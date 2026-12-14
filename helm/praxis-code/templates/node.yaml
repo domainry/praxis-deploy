@@ -13,12 +13,30 @@ spec:
         app: praxis-node
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        supplementalGroups:
+          - {{ .Values.node.dockerSocketGroup | default 999 | int }}
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        {{ required "node.hostNodeSelectorKey is required" .Values.node.hostNodeSelectorKey | quote }}: {{ required "node.hostNodeSelectorValue is required" .Values.node.hostNodeSelectorValue | quote }}
+      tolerations:
+        - key: {{ required "node.hostTolerationKey is required" .Values.node.hostTolerationKey | quote }}
+          operator: Equal
+          value: {{ required "node.hostTolerationValue is required" .Values.node.hostTolerationValue | quote }}
+          effect: NoSchedule
       containers:
         - name: node
           image: {{ .Values.node.image | quote }}
           args:
             - "--data-dir"
             - "/var/lib/praxis-node"
+            - "--database-dsn-file"
+            - {{ printf "/run/secrets/praxis-node-postgres/%s/dsn" "$(PRAXIS_NODE_HOST_NAME)" | quote }}
             - "--node-id"
             - "node-$(PRAXIS_NODE_HOST_NAME)"
             - "--control-url"
@@ -43,19 +61,21 @@ spec:
             - "$(PRAXIS_NODE_HOST_IP)"
             - "--runtime-admission-trust-bundle-file"
             - "/run/config/praxis-llm-guard/admission-trust-bundle.json"
+            - "--runtime-host-firewall-attestation-file"
+            - "/run/praxis-runtime-firewall/attestation.json"
             - "--runtime-egress-broker-image"
             - {{ required "node.runtimeEgress.brokerImage is required" .Values.node.runtimeEgress.brokerImage | quote }}
             {{- range .Values.node.runtimeEgress.destinations }}
             - "--runtime-egress-destination"
             - {{ . | quote }}
             {{- end }}
-            {{- if .Values.node.workspaceVolume.driver }}
-            - "--workspace-volume-driver"
-            - {{ .Values.node.workspaceVolume.driver | quote }}
-            - "--workspace-volume-quota-option"
-            - {{ .Values.node.workspaceVolume.quotaOption | quote }}
-            {{- range .Values.node.workspaceVolume.options }}
-            - "--workspace-volume-option"
+            {{- if .Values.node.runtimeVolume.driver }}
+            - "--runtime-volume-driver"
+            - {{ .Values.node.runtimeVolume.driver | quote }}
+            - "--runtime-volume-quota-option"
+            - {{ .Values.node.runtimeVolume.quotaOption | quote }}
+            {{- range .Values.node.runtimeVolume.options }}
+            - "--runtime-volume-option"
             - {{ . | quote }}
             {{- end }}
             {{- end }}
@@ -72,10 +92,21 @@ spec:
                 fieldRef:
                   fieldPath: status.hostIP
           securityContext:
-            runAsUser: 0
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: state
               mountPath: /var/lib/praxis-node
+            - name: node-database
+              mountPath: /run/secrets/praxis-node-postgres
+              readOnly: true
             - name: docker
               mountPath: /var/run/docker.sock
             - name: node-enrollment-key
@@ -94,15 +125,28 @@ spec:
               mountPath: /run/config/praxis-control/ca.crt
               subPath: ca.crt
               readOnly: true
+            - name: runtime-firewall
+              mountPath: /run/praxis-runtime-firewall
+              readOnly: true
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: state
           hostPath:
             path: /var/lib/praxis-node
             type: DirectoryOrCreate
+        - name: node-database
+          hostPath:
+            path: {{ required "node.database.credentialsHostDirectory is required" .Values.node.database.credentialsHostDirectory | quote }}
+            type: Directory
         - name: docker
           hostPath:
             path: {{ .Values.node.dockerSocket | quote }}
             type: Socket
+        - name: runtime-firewall
+          hostPath:
+            path: /run/praxis-runtime-firewall
+            type: DirectoryOrCreate
         - name: node-enrollment-key
           secret:
             secretName: {{ required "control.nodeEnrollmentKey.existingSecret is required" .Values.control.nodeEnrollmentKey.existingSecret | quote }}

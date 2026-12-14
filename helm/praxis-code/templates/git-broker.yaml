@@ -1,15 +1,3 @@
-{{- if eq .Values.gitBroker.database.driver "sqlite" }}
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: praxis-git-broker
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: {{ required "gitBroker.storage is required" .Values.gitBroker.storage | quote }}
----
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,11 +24,7 @@ spec:
           image: {{ required "gitBroker.image is required" .Values.gitBroker.image | quote }}
           env:
             - name: DATABASE_DRIVER
-              value: {{ required "gitBroker.database.driver is required" .Values.gitBroker.database.driver | quote }}
-            {{- if eq .Values.gitBroker.database.driver "sqlite" }}
-            - name: APP_DB_PATH
-              value: /var/lib/praxis-git-broker/broker.db
-            {{- else }}
+              value: postgres
             - name: DATABASE_DSN
               valueFrom:
                 secretKeyRef:
@@ -49,7 +33,6 @@ spec:
             {{- with .Values.gitBroker.database.schema }}
             - name: DATABASE_SCHEMA
               value: {{ . | quote }}
-            {{- end }}
             {{- end }}
             - name: IDENTITY_ENDPOINT
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
@@ -90,10 +73,6 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
-            {{- if eq .Values.gitBroker.database.driver "sqlite" }}
-            - name: data
-              mountPath: /var/lib/praxis-git-broker
-            {{- end }}
             - name: workload-identity
               mountPath: /run/secrets/praxis-git-broker/workload.key
               subPath: private-key
@@ -103,11 +82,6 @@ spec:
               subPath: identity-jwks.json
               readOnly: true
       volumes:
-        {{- if eq .Values.gitBroker.database.driver "sqlite" }}
-        - name: data
-          persistentVolumeClaim:
-            claimName: praxis-git-broker
-        {{- end }}
         - name: workload-identity
           secret:
             secretName: {{ required "gitBroker.workloadIdentity.existingSecret is required" .Values.gitBroker.workloadIdentity.existingSecret | quote }}

@@ -1,16 +1,6 @@
 {{- if ne (int .Values.guard.replicas) 1 }}
 {{- fail "guard.replicas must be 1 because Guard admission public-key history currently uses one persistent volume" }}
 {{- end }}
-{{- $guardDatabaseDriver := required "guard.database.driver is required" .Values.guard.database.driver | lower }}
-{{- if not (has $guardDatabaseDriver (list "sqlite" "postgres" "mysql" "tidb")) }}
-{{- fail "guard.database.driver must be sqlite, postgres, mysql, or tidb" }}
-{{- end }}
-{{- if and (eq $guardDatabaseDriver "sqlite") (empty .Values.guard.database.sqlitePath) }}
-{{- fail "guard.database.sqlitePath is required for sqlite" }}
-{{- end }}
-{{- if and (ne $guardDatabaseDriver "sqlite") (empty .Values.guard.database.dsn.existingSecret) }}
-{{- fail "guard.database.dsn.existingSecret is required for postgres, mysql, or tidb" }}
-{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -56,17 +46,28 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: prepare-admission-signing-key
           image: {{ .Values.guard.image | quote }}
-          command: ["/bin/sh", "-c"]
+          command: ["/usr/local/bin/praxis-llm-guard"]
           args:
-            - "cp /source/key /target/admission-signing.key && chown 10001:10001 /target/admission-signing.key && chmod 0400 /target/admission-signing.key"
+            - "--prepare-file"
+            - "/source/key"
+            - "/target/admission-signing.key"
+            - "0400"
           securityContext:
-            runAsUser: 0
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:
@@ -77,12 +78,18 @@ spec:
               mountPath: /target
         - name: prepare-workload-key
           image: {{ .Values.guard.image | quote }}
-          command: ["/bin/sh", "-c"]
+          command: ["/usr/local/bin/praxis-llm-guard"]
           args:
-            - "cp /source/private-key /target/workload.key && chown 10001:10001 /target/workload.key && chmod 0400 /target/workload.key"
+            - "--prepare-file"
+            - "/source/private-key"
+            - "/target/workload.key"
+            - "0400"
           securityContext:
-            runAsUser: 0
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:
@@ -93,12 +100,18 @@ spec:
               mountPath: /target
         - name: prepare-classifier-token
           image: {{ .Values.guard.image | quote }}
-          command: ["/bin/sh", "-c"]
+          command: ["/usr/local/bin/praxis-llm-guard"]
           args:
-            - "cp /source/token /target/classifier.token && chown 10001:10001 /target/classifier.token && chmod 0400 /target/classifier.token"
+            - "--prepare-file"
+            - "/source/token"
+            - "/target/classifier.token"
+            - "0400"
           securityContext:
-            runAsUser: 0
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:
@@ -112,22 +125,15 @@ spec:
           image: {{ .Values.guard.image | quote }}
           env:
             - name: DATABASE_DRIVER
-              value: {{ $guardDatabaseDriver | quote }}
-            {{- if eq $guardDatabaseDriver "sqlite" }}
-            - name: APP_DB_PATH
-              value: {{ required "guard.database.sqlitePath is required" .Values.guard.database.sqlitePath | quote }}
-            {{- else }}
+              value: postgres
             - name: DATABASE_DSN
               valueFrom:
                 secretKeyRef:
                   name: {{ required "guard.database.dsn.existingSecret is required" .Values.guard.database.dsn.existingSecret | quote }}
                   key: {{ required "guard.database.dsn.secretKey is required" .Values.guard.database.dsn.secretKey | quote }}
-            {{- if eq $guardDatabaseDriver "postgres" }}
-            {{- with .Values.guard.database.postgresSchema }}
+            {{- with .Values.guard.database.schema }}
             - name: DATABASE_SCHEMA
               value: {{ . | quote }}
-            {{- end }}
-            {{- end }}
             {{- end }}
             - name: PRAXIS_LLM_GUARD_LISTEN_HOST
               value: "0.0.0.0"
@@ -139,6 +145,8 @@ spec:
               value: "/run/config/praxis-llm-guard/risk-backends.json"
             - name: PRAXIS_LLM_GUARD_MANAGEMENT_ORIGINS
               value: {{ required "guard.managementOrigins is required" .Values.guard.managementOrigins | join "," | quote }}
+            - name: PRAXIS_LLM_GUARD_BROWSER_APPLICATION_CREDENTIAL_FILE
+              value: "/run/secrets/praxis-llm-guard/browser-credential"
             - name: PRAXIS_LLM_GUARD_WORKLOAD_KEY_ID
               value: {{ required "guard.workloadIdentity.keyID is required" .Values.guard.workloadIdentity.keyID | quote }}
             - name: PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE
@@ -194,6 +202,10 @@ spec:
               mountPath: /run/secrets/praxis-llm-guard/admission-signing.key
               subPath: admission-signing.key
               readOnly: true
+            - name: browser-identity
+              mountPath: /run/secrets/praxis-llm-guard/browser-credential
+              subPath: credential
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -210,14 +222,14 @@ spec:
         - name: workload-key-source
           secret:
             secretName: {{ required "guard.workloadIdentity.existingSecret is required" .Values.guard.workloadIdentity.existingSecret | quote }}
-            defaultMode: 0400
+            defaultMode: 0440
             items:
               - key: {{ required "guard.workloadIdentity.privateKeyKey is required" .Values.guard.workloadIdentity.privateKeyKey | quote }}
                 path: private-key
         - name: admission-signing-key-source
           secret:
             secretName: {{ required "guard.admissionSigningKey.existingSecret is required" .Values.guard.admissionSigningKey.existingSecret | quote }}
-            defaultMode: 0400
+            defaultMode: 0440
             items:
               - key: {{ required "guard.admissionSigningKey.secretKey is required" .Values.guard.admissionSigningKey.secretKey | quote }}
                 path: key
@@ -225,10 +237,17 @@ spec:
           emptyDir: {}
         - name: prepared-workload-key
           emptyDir: {}
+        - name: browser-identity
+          secret:
+            secretName: {{ required "guard.browserIdentity.existingSecret is required" .Values.guard.browserIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "guard.browserIdentity.credentialKey is required" .Values.guard.browserIdentity.credentialKey | quote }}
+                path: credential
         - name: classifier-token-source
           secret:
             secretName: {{ required "guard.classifier.token.existingSecret is required" .Values.guard.classifier.token.existingSecret | quote }}
-            defaultMode: 0400
+            defaultMode: 0440
             items:
               - key: {{ required "guard.classifier.token.secretKey is required" .Values.guard.classifier.token.secretKey | quote }}
                 path: token

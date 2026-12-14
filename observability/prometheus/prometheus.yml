@@ -1,0 +1,99 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 8s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/praxis-monitoring-rules.yaml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [127.0.0.1:9090]
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-control
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [control:31900]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/control.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-console
+    scheme: http
+    metrics_path: /console/metrics
+    static_configs:
+      - targets: [console:31800]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/console.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-identity
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [identity:31810]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/identity.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-llm-gateway
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [model:31940]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/llm-gateway.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-secret
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [secret:31942]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/secret.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-llm-usage
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [usage:31941]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/llm-usage.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-llm-guard
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [guard:31930]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/llm-guard.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false

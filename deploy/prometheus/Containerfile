@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.7
+FROM golang:1.27.5-alpine AS builder
+
+ARG PROMETHEUS_VERSION=3.17.0
+ARG PROMETHEUS_REVISION=09044a3c117f4690a75518ae0ef591a9c7181939
+ARG PROMETHEUS_SOURCE_SHA256=a55fa2e4434299eea144768fa77a6eef0d3bda52db35927e5b2d48d9bf2383d1
+ARG GOLANG_X_NET_VERSION=v0.65.0
+
+WORKDIR /src
+
+RUN apk add --no-cache curl \
+    && curl -fsSL "https://github.com/prometheus/prometheus/archive/refs/tags/v${PROMETHEUS_VERSION}.tar.gz" -o prometheus.tar.gz \
+    && printf '%s  prometheus.tar.gz\n' "${PROMETHEUS_SOURCE_SHA256}" | sha256sum -c - \
+    && tar -xzf prometheus.tar.gz \
+    && rm -f prometheus.tar.gz
+
+WORKDIR /src/prometheus-${PROMETHEUS_VERSION}
+
+RUN go get "golang.org/x/net@${GOLANG_X_NET_VERSION}" \
+    && mkdir -p /out /rootfs/prometheus /rootfs/etc/prometheus \
+    && cp documentation/examples/prometheus.yml /rootfs/etc/prometheus/prometheus.yml \
+    && CGO_ENABLED=0 go build \
+      -trimpath \
+      -tags netgo \
+      -ldflags="-s -w -X github.com/prometheus/common/version.Version=${PROMETHEUS_VERSION} -X github.com/prometheus/common/version.Revision=${PROMETHEUS_REVISION} -X github.com/prometheus/common/version.Branch=tags/v${PROMETHEUS_VERSION} -X github.com/prometheus/common/version.BuildUser=praxis-deploy" \
+      -o /out/prometheus \
+      ./cmd/prometheus
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=builder /out/prometheus /bin/prometheus
+COPY --from=builder --chown=65532:65532 /rootfs/prometheus /prometheus
+COPY --from=builder --chown=65532:65532 /rootfs/etc/prometheus /etc/prometheus
+
+USER 65532:65532
+WORKDIR /prometheus
+EXPOSE 9090
+ENTRYPOINT ["/bin/prometheus"]
+CMD ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]

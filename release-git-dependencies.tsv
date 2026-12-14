@@ -1,0 +1,6 @@
+# repository	revision	source_owner	expires_on	replacement_plan
+https://github.com/domainry/praxis-protocol	9f02ae972f45d22b7fd4b70e0be5d6b9ac429086	Praxis Runtime	2027-03-31	Move Code, Node, and Relay to one published Praxis Protocol release.
+https://github.com/domainry/praxis-protocol	874992798d82fd13dc0118d3aff0501ae3a2c965	Praxis Runtime	2027-06-30	Released praxis-protocol v9.6.0 tag consumed by Code Runtime and Control.
+https://github.com/domainry/praxis-protocol	2518e39f860b628b22f1e8e208b4ce5ca27ada3a	Praxis Security	2027-03-31	Move Guard to the same published Praxis Protocol release as all Runtime consumers.
+https://github.com/domainry/praxis-llm-guard	622bb7ec0878a2b4760246bcd7259678ad9b67af	Praxis Security	2027-03-31	Publish and consume a reviewed immutable Guard admission package release.
+https://github.com/jbg/cudaforge	e7c1967340e40673db98dc9e17da0f04834a456f	Praxis Runtime	2027-03-31	Replace the Git pin with a reviewed crates.io release or remove local inference from the product build.

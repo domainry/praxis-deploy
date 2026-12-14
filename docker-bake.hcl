@@ -1,9 +1,13 @@
 variable "VERSION" {
-  default = "0.1.3"
+  default = "0.1.4"
+}
+
+variable "PRAXIS_REGISTRY" {
+  default = "ghcr.io/domainry"
 }
 
 group "default" {
-  targets = ["identity", "control", "guard", "model", "git-broker", "node", "console", "relay", "runtime", "secret", "usage"]
+  targets = ["identity", "control", "guard", "model", "git-broker", "node", "console", "monitoring", "relay", "runtime", "secret", "usage", "prometheus"]
 }
 
 target "identity" {
@@ -52,6 +56,12 @@ target "console" {
   tags = ["ghcr.io/domainry/praxis-console:${VERSION}"]
 }
 
+target "monitoring" {
+  context = "../praxis-monitoring"
+  dockerfile = "Containerfile"
+  tags = ["ghcr.io/domainry/praxis-monitoring:${VERSION}"]
+}
+
 target "relay" {
   context = "../praxis-relay"
   dockerfile = "deploy/Containerfile"
@@ -77,4 +87,10 @@ target "usage" {
   context = "../praxis-llm-usage"
   dockerfile = "Containerfile"
   tags = ["ghcr.io/domainry/praxis-llm-usage:${VERSION}"]
+}
+
+target "prometheus" {
+  context = "."
+  dockerfile = "deploy/prometheus/Containerfile"
+  tags = ["${PRAXIS_REGISTRY}/praxis-prometheus:${VERSION}"]
 }
