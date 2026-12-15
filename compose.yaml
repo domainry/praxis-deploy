@@ -665,7 +665,28 @@ services:
       - ${PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE:?set PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE}:/run/config/praxis-control/command-trust-bundle.json:ro
       - ${PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE:?set PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE}:/run/config/praxis-llm-guard/admission-trust-bundle.json:ro
 
+  plugins:
+    image: ${PRAXIS_PLUGINS_IMAGE:-praxis-plugins:local-ui2}
+    restart: unless-stopped
+    environment:
+      PRAXIS_PLUGINS_ADDR: 0.0.0.0:31950
+      PRAXIS_PLUGINS_DB: /var/lib/praxis-plugins/plugins.sqlite
+      PRAXIS_PLUGINS_BLOB_DIR: /var/lib/praxis-plugins/blobs
+      PRAXIS_IDENTITY_URL: http://identity:31810
+      PRAXIS_LLM_GATEWAY_URL: http://model:31940
+      PRAXIS_LLM_USAGE_URL: http://usage:31941
+      PRAXIS_PLUGINS_SERVICE_TOKEN: ${PRAXIS_PLUGINS_SERVICE_TOKEN:-praxis-plugins-service-token}
+    networks:
+      - default
+      - edge
+    volumes:
+      - plugins-data:/var/lib/praxis-plugins
+    depends_on:
+      identity:
+        condition: service_healthy
+
 volumes:
+  plugins-data:
   identity-data:
   guard-data:
   control-data:
