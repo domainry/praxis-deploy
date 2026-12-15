@@ -460,6 +460,7 @@ services:
       PRAXIS_MONITORING_TARGETS_FILE: /run/config/praxis-monitoring/targets.json
       PRAXIS_MONITORING_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
       PRAXIS_MONITORING_BIND_HOST: 0.0.0.0
+      PRAXIS_MONITORING_OPS_DB: /var/lib/praxis-monitoring/operations.db
     networks:
       - default
       - edge
