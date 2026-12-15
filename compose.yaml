@@ -16,6 +16,7 @@ services:
       - /config:mode=0700,uid=10001,gid=10001
       - /data:mode=0700,uid=10001,gid=10001
     networks:
+      - ingress
       - edge
     depends_on:
       identity:
@@ -37,7 +38,7 @@ services:
       monitoring:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/app/bin/praxis-console", "--healthcheck", "http://127.0.0.1:31800/ready"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31800/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -507,6 +508,8 @@ services:
       - ALL
     cap_add:
       - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
     security_opt:
       - no-new-privileges:true
     volumes:
@@ -594,6 +597,9 @@ services:
 
   node:
     image: ${PRAXIS_NODE_IMAGE}
+    user: "10001:10001"
+    group_add:
+      - "${PRAXIS_DOCKER_SOCKET_GID:-0}"
     command:
       - "--development"
       - "--data-dir"
@@ -619,13 +625,17 @@ services:
       - "--runtime-advertise-host"
       - "127.0.0.1"
       - "--runtime-control-advertise-host"
-      - "host.docker.internal"
+      - "node"
       - "--runtime-admission-trust-bundle-file"
       - "/run/config/praxis-llm-guard/admission-trust-bundle.json"
       - "--runtime-egress-broker-image"
       - "${PRAXIS_RUNTIME_EGRESS_BROKER_IMAGE:?set PRAXIS_RUNTIME_EGRESS_BROKER_IMAGE to an immutable image digest}"
       - "--runtime-egress-destination"
       - "api.openai.com"
+      - "--runtime-egress-destination"
+      - "auth.openai.com"
+      - "--runtime-egress-destination"
+      - "chatgpt.com"
       - "--runtime-development-identity-container"
       - "praxis-identity-development"
       - "--runtime-development-gateway-container"
@@ -675,5 +685,6 @@ volumes:
       o: mode=0700,uid=10001,gid=10001
 
 networks:
+  ingress: {}
   edge:
     internal: true

@@ -10,8 +10,13 @@
     Referrer-Policy "no-referrer"
     X-Frame-Options "DENY"
     Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-    Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'"
   }
+
+  @notCode not path /code /code/*
+  header @notCode Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'"
+
+  @codeApp path /code /code/*
+  header @codeApp Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; form-action 'self'"
 
   @identityManagement path /api/identity-management/v1/* /api/identity/v1/webauthn/* /api/identity/v1/break-glass/*
   handle @identityManagement {
@@ -99,6 +104,16 @@
     }
   }
 
+  @plugins path /praxis/modules/praxis-plugins/* /api/plugins-management/v1/* /api/plugins/v1/*
+  handle @plugins {
+    reverse_proxy plugins:31950 {
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
   @gitBroker path /api/git/v1/*
   handle @gitBroker {
     reverse_proxy git-broker:31950 {
@@ -108,6 +123,48 @@
       header_up -X-Forwarded-Host
       header_up -X-Forwarded-Proto
     }
+  }
+
+  @engineerRelay {
+    method POST
+    path_regexp ^/api/engineer/relay/v1/routes/[a-zA-Z0-9_-]{1,128}/nodes/[a-zA-Z0-9_-]{1,128}/runtimes/[a-zA-Z0-9_-]{1,128}$
+    header Sec-Fetch-Site same-origin
+    header Content-Type application/octet-stream
+    header Authorization "Bearer *"
+    header Dpop *
+    not header Cookie *
+  }
+  handle @engineerRelay {
+    uri strip_prefix /api/engineer/relay
+    reverse_proxy {$PRAXIS_RELAY_UPSTREAM:relay:31910} {
+      flush_interval -1
+      header_up -Origin
+      header_up -Referer
+      header_up -Cookie
+      header_up -Sec-Fetch-Site
+      header_up -Sec-Fetch-Mode
+      header_up -Sec-Fetch-Dest
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
+  @engineerRelayBlocked path /api/engineer/relay/*
+  handle @engineerRelayBlocked {
+    respond "Forbidden" 403
+  }
+
+  @codeRoot path /code
+  redir @codeRoot /code/ 308
+
+  handle_path /code/* {
+    @codeHtml not path /assets/*
+    header @codeHtml Cache-Control "no-cache"
+    root * /srv/praxis-code-web
+    try_files {path} /index.html
+    file_server
   }
 
   handle {

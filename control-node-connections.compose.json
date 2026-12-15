@@ -3,7 +3,7 @@
     {
       "node_id": "node-docker-local",
       "scheme": "http",
-      "host": "host.docker.internal",
+      "host": "node",
       "port_min": 1024,
       "port_max": 65535
     }

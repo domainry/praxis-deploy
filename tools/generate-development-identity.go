@@ -363,6 +363,7 @@ func guardAdapterPermissions() []permission {
 
 func controlPermissions() []permission {
 	result := []permission{
+		{Audience: "praxis-identity", Grant: grant{Resource: "connection_ticket", Action: "create"}},
 		{Audience: "praxis-identity", Grant: grant{Resource: "runtime_identity_bootstrap", Action: "create"}},
 		{Audience: "praxis-identity", Grant: grant{Resource: "runtime_identity_principal", Action: "introspect"}},
 		{Audience: "praxis-identity", Grant: grant{Resource: "resource_delegation", Action: "introspect"}},
