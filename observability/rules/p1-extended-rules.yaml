@@ -291,3 +291,46 @@ groups:
           first_query: "up{job=~\"praxis-.*|alloy|otel-collector|loki|tempo\"} == 0"
           recovery: "目标恢复 up == 1 持续 1m。"
           runbook_url: "https://docs.praxis.internal/runbooks/service-telemetry-target-down"
+
+      - alert: PraxisExpectedCoreTargetAbsent
+        expr: |
+          absent(up{job="praxis-control"})
+          or absent(up{job="praxis-identity"})
+          or absent(up{job="praxis-console"})
+          or absent(up{job="praxis-monitoring"})
+          or absent(up{job="praxis-llm-gateway"})
+          or absent(up{job="praxis-llm-guard"})
+          or absent(up{job="praxis-plugins"})
+          or absent(up{job="praxis-node"})
+          or absent(up{job="alloy"})
+        for: 1m
+        labels:
+          severity: critical
+          owner: monitoring
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "核心服务抓取序列从 Prometheus 配置中消失"
+          impact: "对应服务已脱离监控发现，即使 up==0 也不会触发，形成观测盲区。"
+          first_query: "up{job=~\"praxis-.*|alloy\"}"
+          recovery: "全部核心服务 job 恢复出现在 Prometheus 目标列表且 up == 1。"
+          runbook_url: "https://docs.praxis.internal/runbooks/expected-core-target-absent"
+
+      - alert: PraxisAlloyCriticalLogWriteDropped
+        expr: sum(increase(loki_write_dropped_entries_total{component_id="loki.write.critical_loki"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          owner: monitoring
+          service: alloy
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Alloy 关键错误日志队列发生丢弃"
+          impact: "ERROR/WARN/4xx/5xx 关键排障日志未能写入 Loki。"
+          first_query: "sum(increase(loki_write_dropped_entries_total{component_id=\"loki.write.critical_loki\"}[5m]))"
+          recovery: "critical_loki 丢弃条数归零且 Loki 写入恢复正常。"
+          runbook_url: "https://docs.praxis.internal/runbooks/alloy-critical-log-dropped"
+          first_query: "up{job=~\"praxis-.*|alloy|otel-collector|loki|tempo\"} == 0"
+          recovery: "目标恢复 up == 1 持续 1m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/service-telemetry-target-down"

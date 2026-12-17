@@ -348,24 +348,41 @@ def check_all_seven_go_services_export_live_tempo_spans():
                     _ = resp.status
             except urllib.error.HTTPError:
                 pass
-        sent.append((svc, tid))
+        sent.append((svc, tid, sid))
 
     missing = []
-    for svc, tid in sent:
+    for svc, tid, sid in sent:
         found = False
         for _ in range(10):
             out = run(
                 ["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{tid}"],
                 check=False,
             )
-            if out.strip() and svc in out:
-                found = True
-                break
+            if out.strip():
+                try:
+                    doc = json.loads(out)
+                except Exception:
+                    doc = {}
+                for batch in doc.get("batches", []):
+                    res_attrs = {a["key"]: a["value"] for a in batch.get("resource", {}).get("attributes", [])}
+                    if attr_str(res_attrs, "service.name") != svc:
+                        continue
+                    for ss in batch.get("scopeSpans", []):
+                        for sp in ss.get("spans", []):
+                            if (
+                                sp.get("kind") == "SPAN_KIND_SERVER"
+                                and decode_id_hex(sp.get("traceId", "")) == tid
+                                and decode_id_hex(sp.get("parentSpanId", "")) == sid
+                            ):
+                                found = True
+                                break
+                if found:
+                    break
             time.sleep(1)
         if not found:
             missing.append(svc)
-    assert not missing, f"Services failed to export live OTLP spans to Tempo: {missing}"
-    print(f"[PASS] 8. All {len(endpoints)}/{len(endpoints)} core Go services exported native SERVER spans to Tempo")
+    assert not missing, f"Services failed strict Tempo SERVER span verification (service.name+traceId+parentSpanId): {missing}"
+    print(f"[PASS] 8. All {len(endpoints)}/{len(endpoints)} core services strictly verified in Tempo (service.name + SPAN_KIND_SERVER + traceId + parentSpanId)")
 
 
 def check_t02_t03_l02_m01_strict():
