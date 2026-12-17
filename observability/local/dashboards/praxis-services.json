@@ -1,68 +1,98 @@
 {
   "uid": "praxis-enterprise-services",
-  "title": "Praxis Enterprise · 核心业务服务与依赖",
+  "title": "02 · 核心业务服务、身份权限与插件",
   "tags": [
     "praxis",
-    "services"
+    "services",
+    "identity",
+    "plugins"
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-1h",
     "to": "now"
   },
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [
+        "praxis"
+      ],
+      "targetBlank": false,
+      "title": "Praxis Enterprise 监控面板导航 (01–07)",
+      "type": "dashboards"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "owner",
+        "label": "模块 (Owner)",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "praxis_prometheus"
+        },
+        "definition": "label_values(domainry_owner_status, owner)",
+        "query": {
+          "query": "label_values(domainry_owner_status, owner)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      }
+    ]
+  },
   "panels": [
     {
+      "id": 200,
+      "title": "一、服务健康与插件状态 KPI",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 1,
-      "title": "依赖项状态 (0=可用 1=降级 2=不可用 3=未知)",
-      "type": "timeseries",
+      "title": "Identity 状态",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "praxis_prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 8
+        "y": 1,
+        "w": 4,
+        "h": 4
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "domainry_owner_dependency_state",
-          "legendFormat": "{{owner}} / {{key}} ({{state}})",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "praxis_prometheus"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      }
-    },
-    {
-      "id": 2,
-      "title": "依赖项错误率",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "praxis_prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "domainry_owner_dependency_error_ratio",
-          "legendFormat": "{{owner}} / {{key}} ({{state}})",
+          "expr": "praxis:identity:owner_status",
+          "legendFormat": "",
           "datasource": {
             "type": "prometheus",
             "uid": "praxis_prometheus"
@@ -71,39 +101,88 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "健康",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "降级",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "不可用",
+                  "color": "red",
+                  "index": 2
+                },
+                "3": {
+                  "text": "未知",
+                  "color": "purple",
+                  "index": 3
+                }
+              }
+            }
+          ]
         },
         "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
       }
     },
     {
-      "id": 3,
-      "title": "SLO Good vs Bad 计数",
-      "type": "timeseries",
+      "id": 2,
+      "title": "Console 状态",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "praxis_prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 8,
-        "w": 12,
-        "h": 8
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "domainry_owner_slo_good",
-          "legendFormat": "good {{owner}}/{{slo_key}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "praxis_prometheus"
-          }
-        },
-        {
-          "refId": "B",
-          "expr": "domainry_owner_slo_bad",
-          "legendFormat": "bad {{owner}}/{{slo_key}}",
+          "expr": "praxis:console:owner_status",
+          "legendFormat": "",
           "datasource": {
             "type": "prometheus",
             "uid": "praxis_prometheus"
@@ -111,13 +190,457 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "健康",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "降级",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "不可用",
+                  "color": "red",
+                  "index": 2
+                },
+                "3": {
+                  "text": "未知",
+                  "color": "purple",
+                  "index": 3
+                }
+              }
+            }
+          ]
+        },
         "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Secret 状态",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_status{owner=\"secret\"}",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "健康",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "降级",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "不可用",
+                  "color": "red",
+                  "index": 2
+                },
+                "3": {
+                  "text": "未知",
+                  "color": "purple",
+                  "index": 3
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
       }
     },
     {
       "id": 4,
-      "title": "插件版本分布 (praxis-plugins)",
+      "title": "Usage 状态",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_status{owner=\"usage\"}",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "健康",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "降级",
+                  "color": "orange",
+                  "index": 1
+                },
+                "2": {
+                  "text": "不可用",
+                  "color": "red",
+                  "index": 2
+                },
+                "3": {
+                  "text": "未知",
+                  "color": "purple",
+                  "index": 3
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Plugins 在线状态",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "praxis_plugins_up",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "异常 / 离线",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "正常 / 在线",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Plugins 数据库可用",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "praxis_plugins_database_up",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "异常 / 离线",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "正常 / 在线",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 201,
+      "title": "二、依赖项可用率、错误率与延迟",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "title": "所有模块依赖项实时状态表",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_dependency_state{owner=~\"$owner\"} == 1",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          },
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "依赖项错误率趋势",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -125,9 +648,329 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 6,
         "w": 12,
         "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_dependency_error_ratio{owner=~\"$owner\"}",
+          "legendFormat": "{{owner}} / {{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "依赖项调用延迟 (秒)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_dependency_latency_seconds{owner=~\"$owner\"}",
+          "legendFormat": "{{owner}} / {{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "核心依赖不可用计数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"praxis:.*:required_dependency_unavailable\"}",
+          "legendFormat": "{{__name__}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 202,
+      "title": "三、身份认证、权限引擎与插件版本治理",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "title": "Identity 容量与安全指标 (会话 / 锁死 / 限流 / 吊销)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_capacity_current{owner=\"identity\"}",
+          "legendFormat": "{{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "Identity 容量利用率",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_capacity_utilization_ratio{owner=\"identity\"}",
+          "legendFormat": "{{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "插件中心版本状态分布 (praxis-plugins)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 7
       },
       "targets": [
         {
@@ -141,8 +984,109 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
         "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "各模块 SLO Good vs Bad 对比",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_slo_good{owner=~\"$owner\"}",
+          "legendFormat": "good {{owner}}/{{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "domainry_owner_slo_bad{owner=~\"$owner\"}",
+          "legendFormat": "bad {{owner}}/{{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     }
   ]

@@ -1,78 +1,226 @@
 {
   "uid": "praxis-enterprise-traces",
-  "title": "Praxis Enterprise · 链路追踪与慢调用",
-  "tags": ["praxis", "traces", "tempo", "loki"],
+  "title": "07 · 链路追踪、慢调用与关联日志",
+  "tags": [
+    "praxis",
+    "traces",
+    "tempo",
+    "loki"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
-  "time": { "from": "now-1h", "to": "now" },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [
+        "praxis"
+      ],
+      "targetBlank": false,
+      "title": "Praxis Enterprise 监控面板导航 (01–07)",
+      "type": "dashboards"
+    }
+  ],
+  "templating": {
+    "list": []
+  },
   "panels": [
     {
+      "id": 700,
+      "title": "一、慢调用与异常链路治理 (>250ms / status=error)",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 1,
-      "title": "最近慢调用链路 (TraceQL > 250ms)",
+      "title": "Top 25 慢调用链路 (TraceQL > 250ms，点击 TraceID 展开瀑布树)",
       "type": "table",
-      "datasource": { "type": "tempo", "uid": "praxis_tempo" },
-      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 10 },
+      "datasource": {
+        "type": "tempo",
+        "uid": "praxis_tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 10
+      },
       "targets": [
         {
           "refId": "A",
           "queryType": "traceql",
           "query": "{ duration > 250ms }",
-          "limit": 20,
-          "tableType": "traces"
+          "limit": 25,
+          "tableType": "traces",
+          "datasource": {
+            "type": "tempo",
+            "uid": "praxis_tempo"
+          }
         }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
     },
     {
       "id": 2,
-      "title": "异常 / 报错链路 (TraceQL status=error)",
+      "title": "Top 25 异常报错链路 (TraceQL status=error)",
       "type": "table",
-      "datasource": { "type": "tempo", "uid": "praxis_tempo" },
-      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 10 },
+      "datasource": {
+        "type": "tempo",
+        "uid": "praxis_tempo"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 10
+      },
       "targets": [
         {
           "refId": "A",
           "queryType": "traceql",
           "query": "{ status = error }",
-          "limit": 20,
-          "tableType": "traces"
+          "limit": 25,
+          "tableType": "traces",
+          "datasource": {
+            "type": "tempo",
+            "uid": "praxis_tempo"
+          }
         }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 701,
+      "title": "二、全平台最近链路浏览",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     },
     {
       "id": 3,
-      "title": "所有服务最近链路 (点击 Trace ID 展开瀑布树)",
+      "title": "所有服务最近 30 条链路 (点击 TraceID 查看调用树与服务拓扑图)",
       "type": "table",
-      "datasource": { "type": "tempo", "uid": "praxis_tempo" },
-      "gridPos": { "x": 0, "y": 10, "w": 24, "h": 9 },
+      "datasource": {
+        "type": "tempo",
+        "uid": "praxis_tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 10
+      },
       "targets": [
         {
           "refId": "A",
           "queryType": "traceql",
           "query": "{ }",
           "limit": 30,
-          "tableType": "traces"
+          "tableType": "traces",
+          "datasource": {
+            "type": "tempo",
+            "uid": "praxis_tempo"
+          }
         }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] }
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 702,
+      "title": "三、关联错误日志流（含 TraceID 一键跳转 Tempo）",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     },
     {
       "id": 4,
-      "title": "关联错误日志流 (Loki，含 TraceID 一键跳转)",
+      "title": "全平台 Warn / Error 实时日志流 (点击 Derived Field 跳转对应 Trace)",
       "type": "logs",
-      "datasource": { "type": "loki", "uid": "praxis_loki" },
-      "gridPos": { "x": 0, "y": 19, "w": 24, "h": 9 },
+      "datasource": {
+        "type": "loki",
+        "uid": "praxis_loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 10
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "{service_name=~\".+\"} |~ \"(?i)(error|warn|fail|timeout|503|409)\"",
-          "datasource": { "type": "loki", "uid": "praxis_loki" }
+          "expr": "{service_name=~\".+\"} |~ \"(?i)(error|warn|fail|timeout|503|409|circuit|stalled)\"",
+          "datasource": {
+            "type": "loki",
+            "uid": "praxis_loki"
+          }
         }
       ],
-      "fieldConfig": { "defaults": {}, "overrides": [] }
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
     }
   ]
 }
