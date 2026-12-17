@@ -324,6 +324,7 @@ def check_all_seven_go_services_export_live_tempo_spans():
         ("praxis-llm-gateway", "http://127.0.0.1:31800/api/model-management/v1/models", None),
         ("praxis-git-broker",  "http://git-broker:31950/api/git-broker-management/v1/connections", "praxis-v014-edge-events-1"),
         ("praxis-plugins",     "http://plugins:31950/api/plugins-management/v1/plugins", "praxis-v014-edge-events-1"),
+        ("praxis-llm-guard",   "http://guard:31930/api/llm-guard-management/v1/findings", "praxis-v014-edge-events-1"),
     ]
     sent = []
     for svc, url, via_container in endpoints:
