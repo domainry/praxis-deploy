@@ -50,7 +50,10 @@ observabilityHA:
 
   loki:
     replicas: 2
-    retentionPeriod: 30d
+    partitionPeriod: 24h
+    defaultRetentionDays: 15
+    maxRetentionDays: 15
+    retentionPeriod: 15d
     objectStorageSecret: praxis-observability-s3-credentials
     authEnabled: true
     tls:

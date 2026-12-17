@@ -2,8 +2,8 @@
 # Key design:
 # - auth_enabled: true -> enforces X-Scope-OrgID tenant partition isolation at storage & query layer
 # - tenant_id is NOT a stream label (prevents stream cardinality explosion across thousands of tenants)
-# - TSDB v13 schema backed by S3/OSS object storage (Simple Scalable / Microservices mode)
-# - Per-tenant ingestion, stream, and query limits protect cluster from noisy neighbors
+# - Daily partitioning (period: 24h) via TSDB v13 schema backed by S3/OSS object storage
+# - Configurable log retention: default 15d (360h), hard max 15d (360h) per tenant
 
 auth_enabled: true
 
@@ -44,7 +44,8 @@ compactor:
   delete_request_store: s3
 
 limits_config:
-  retention_period: 720h # 30d default
+  # Configurable per-tenant retention: default 15d (360h), hard maximum 15d (360h)
+  retention_period: 360h # 15d default & max
   reject_old_samples: true
   reject_old_samples_max_age: 168h
   ingestion_rate_mb: 4

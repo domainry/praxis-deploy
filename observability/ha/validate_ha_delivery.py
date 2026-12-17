@@ -54,8 +54,15 @@ def validate_ha_values(path: pathlib.Path) -> list[str]:
         c = ha.get(comp) or {}
         if int(c.get("replicas") or 0) < 2 or not c.get("objectStorageSecret") or not c.get("retentionPeriod"):
             errors.append(f"{comp} must run >= 2 replicas with objectStorageSecret and retentionPeriod")
-    if not (ha.get("loki") or {}).get("authEnabled"):
+    loki_cfg = ha.get("loki") or {}
+    if not loki_cfg.get("authEnabled"):
         errors.append("loki.authEnabled must be true for native X-Scope-OrgID multi-tenancy")
+    if loki_cfg.get("partitionPeriod") != "24h":
+        errors.append("loki.partitionPeriod must be '24h' (daily partitioning)")
+    default_days = int(loki_cfg.get("defaultRetentionDays") or 0)
+    max_days = int(loki_cfg.get("maxRetentionDays") or 0)
+    if default_days < 1 or default_days > 15 or max_days < 1 or max_days > 15 or default_days > max_days:
+        errors.append("loki retention days must be configurable within 1..15d (default 15d, max 15d)")
     if not (ha.get("tempo") or {}).get("multitenancyEnabled"):
         errors.append("tempo.multitenancyEnabled must be true for native X-Scope-OrgID multi-tenancy")
 

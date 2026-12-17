@@ -19,6 +19,8 @@ class MultiTenantK8sTests(unittest.TestCase):
         self.assertTrue(loki["auth_enabled"])
         self.assertEqual(loki["schema_config"]["configs"][0]["store"], "tsdb")
         self.assertEqual(loki["schema_config"]["configs"][0]["object_store"], "s3")
+        self.assertEqual(loki["schema_config"]["configs"][0]["index"]["period"], "24h")
+        self.assertEqual(loki["limits_config"]["retention_period"], "360h")
         self.assertLessEqual(loki["limits_config"]["max_streams_per_user"], 1000)
         self.assertEqual(loki["limits_config"]["max_query_length"], "24h")
 

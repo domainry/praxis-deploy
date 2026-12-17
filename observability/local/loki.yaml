@@ -22,7 +22,7 @@ schema_config:
         prefix: index_
         period: 24h
 limits_config:
-  retention_period: 168h
+  retention_period: 360h # 默认 15 天（最多 15 天可配置）
 compactor:
   working_directory: /data/compaction
   retention_enabled: true
