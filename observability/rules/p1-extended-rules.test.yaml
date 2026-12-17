@@ -86,3 +86,58 @@ tests:
               first_query: "praxis_queue_backlog"
               recovery: "消费者恢复处理且 rate(praxis_queue_completed_total[5m]) > 0。"
               runbook_url: "https://docs.praxis.internal/runbooks/async-queue-stalled"
+
+  # A01/A02: Single-service telemetry target down fires after 30s and auto-recovers
+  - interval: 30s
+    input_series:
+      - series: 'up{job="praxis-secret",instance="secret:31942"}'
+        values: '1 0 0 0 1 1'
+      - series: 'up{job="praxis-control",instance="control:31900"}'
+        values: '1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: PraxisServiceTelemetryTargetDown
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisServiceTelemetryTargetDown
+              severity: critical
+              owner: monitoring
+              scope: infrastructure
+              oncall_team: platform-oncall
+              job: praxis-secret
+              instance: secret:31942
+            exp_annotations:
+              summary: "单个服务观测抓取目标不可达（单服务断流）"
+              impact: "即使其他服务仍在正常上报，该服务的指标与健康信号已中断。"
+              first_query: 'up{job=~"praxis-.*|alloy|otel-collector|loki|tempo"} == 0'
+              recovery: "目标恢复 up == 1 持续 1m。"
+              runbook_url: "https://docs.praxis.internal/runbooks/service-telemetry-target-down"
+      - eval_time: 2m30s
+        alertname: PraxisServiceTelemetryTargetDown
+        exp_alerts: []
+
+  # A02: Alloy dropped log entries fires after 2m and recovers when drops stop
+  - interval: 30s
+    input_series:
+      - series: 'loki_write_dropped_entries_total{component_id="loki.write.standard_loki"}'
+        values: '0 5 10 15 20 25 25x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisAlloyDroppedLogEntries
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisAlloyDroppedLogEntries
+              severity: warning
+              owner: monitoring
+              service: alloy
+              scope: infrastructure
+              oncall_team: platform-oncall
+            exp_annotations:
+              summary: "Grafana Alloy 发生日志写入丢弃"
+              impact: "Loki 写入压力过大或限流触发，部分日志未能入库。"
+              first_query: "sum(increase(loki_write_dropped_entries_total[5m]))"
+              recovery: "连续 5m 内丢弃条数归零。"
+              runbook_url: "https://docs.praxis.internal/runbooks/alloy-dropped-logs"
+      - eval_time: 8m30s
+        alertname: PraxisAlloyDroppedLogEntries
+        exp_alerts: []
