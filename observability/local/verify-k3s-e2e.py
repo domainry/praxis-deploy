@@ -135,7 +135,7 @@ def check_strict_3way_edge_tempo_loki():
     cases = [
         ("praxis-console", "http://127.0.0.1:31800/api/project/status", 401, None),
         ("praxis-monitoring", "http://127.0.0.1:31800/api/monitoring-management/v1/overview", 401, "critical"),
-        ("praxis-control", "http://127.0.0.1:31800/api/control-management/v1/runtimes/rt_k3s_check", 401, "critical"),
+        ("praxis-control", "http://127.0.0.1:31800/api/control-management/v1/runtimes", 401, "critical"),
         ("praxis-llm-guard", "http://127.0.0.1:31800/api/guard-management/v1/security-findings", 401, "critical"),
     ]
     for svc, url, expected_status, expected_prio in cases:
