@@ -331,6 +331,40 @@ groups:
           first_query: "sum(increase(loki_write_dropped_entries_total{component_id=\"loki.write.critical_loki\"}[5m]))"
           recovery: "critical_loki 丢弃条数归零且 Loki 写入恢复正常。"
           runbook_url: "https://docs.praxis.internal/runbooks/alloy-critical-log-dropped"
+
+      - alert: PraxisServiceOTLPSpanDropped
+        expr: |
+          sum by (job, owner) (increase(praxis_node_otlp_spans_dropped_total[5m])) > 0
+          or sum by (job, owner) (increase(praxis_llm_guard_otlp_spans_dropped_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "业务服务 OTLP 导出队列满发生 Span 丢弃"
+          impact: "部分请求链路将缺失该服务 Span，排障完整性下降。"
+          first_query: "praxis_node_otlp_spans_dropped_total or praxis_llm_guard_otlp_spans_dropped_total"
+          recovery: "5m 内队列丢弃增量为 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/service-otlp-span-dropped"
+
+      - alert: PraxisServiceOTLPExportFailed
+        expr: |
+          sum by (job, owner) (increase(praxis_node_otlp_export_failed_total[5m])) > 0
+          or sum by (job, owner) (increase(praxis_llm_guard_otlp_export_failed_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "业务服务向 OTel Collector 导出 Span 失败或收到非 2xx"
+          impact: "网络阻断或 Collector 异常导致业务服务追踪无法入 Tempo。"
+          first_query: "praxis_node_otlp_export_failed_total or praxis_llm_guard_otlp_export_failed_total"
+          recovery: "5m 内导出失败增量为 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/service-otlp-export-failed"
           first_query: "up{job=~\"praxis-.*|alloy|otel-collector|loki|tempo\"} == 0"
           recovery: "目标恢复 up == 1 持续 1m。"
           runbook_url: "https://docs.praxis.internal/runbooks/service-telemetry-target-down"
