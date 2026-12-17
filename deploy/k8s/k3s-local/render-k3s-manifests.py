@@ -265,7 +265,7 @@ discovery.relabel "praxis_pods" {
 
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
-    regex         = "(console|control|identity|monitoring|secret|usage|model|guard|git-broker|plugins|edge|loki|tempo|prometheus|grafana|alertmanager|otel-collector|postgres|s3)"
+    regex         = "(console|control|identity|monitoring|secret|usage|model|guard|git-broker|plugins|edge|assistant|speech-inference|loki|tempo|prometheus|grafana|alertmanager|otel-collector|postgres|s3)"
     replacement   = "praxis-$1"
     target_label  = "service_name"
   }

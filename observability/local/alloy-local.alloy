@@ -29,7 +29,7 @@ discovery.relabel "praxis_docker_logs" {
   // 3. Keep only explicitly allowlisted platform & infra services
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    regex         = "(console|control|identity|model|usage|guard|secret|plugins|git-broker|monitoring|node|relay|edge|postgres|loki|tempo|otel-collector|prometheus|alertmanager|grafana)"
+    regex         = "(console|control|identity|model|usage|guard|secret|plugins|git-broker|monitoring|node|relay|edge|assistant|speech-inference|postgres|loki|tempo|otel-collector|prometheus|alertmanager|grafana)"
     action        = "keep"
   }
 
