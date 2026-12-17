@@ -79,6 +79,13 @@ observabilityHA:
     intervalSeconds: 30
     heartbeatTimeoutSeconds: 180
 
+  alloy:
+    enabled: true
+    namespace: praxis-monitoring
+    image: grafana/alloy:v1.5.1@sha256:c1c7f19f1f4d3b0b88f63b65900e7e5c57f3d58e49b1e23493a3e2918f0a4b12
+    lokiPushURL: https://loki-gateway.praxis-monitoring.svc.cluster.local/loki/api/v1/push
+    configMap: praxis-observability-alloy-config
+
 # 1,000+ Tenant Database & Redis HA Topology
 databaseTopology:
   pgbouncer:

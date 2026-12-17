@@ -48,6 +48,21 @@ class MultiTenantK8sTests(unittest.TestCase):
         self.assertIn("readOnlyRootFilesystem: true", tpl)
         self.assertIn("WATCHDOG_WEBHOOK_URL_FILE", tpl)
 
+    def test_alloy_k8s_daemonset_and_local_log_collector(self) -> None:
+        k8s_alloy = (REPO_ROOT / "observability/logging/alloy-k8s.alloy").read_text(encoding="utf-8")
+        self.assertIn("stage.multiline", k8s_alloy)
+        self.assertIn("stage.replace", k8s_alloy)
+        self.assertIn("stage.tenant", k8s_alloy)
+        self.assertIn("loki.source.kubernetes", k8s_alloy)
+
+        local_alloy = (REPO_ROOT / "observability/local/alloy-local.alloy").read_text(encoding="utf-8")
+        self.assertIn("loki.source.docker", local_alloy)
+        self.assertIn("[REDACTED]", local_alloy)
+
+        ds = (REPO_ROOT / "helm/praxis-code/templates/observability-alloy.yaml").read_text(encoding="utf-8")
+        self.assertIn("kind: DaemonSet", ds)
+        self.assertIn("/var/log/pods", ds)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

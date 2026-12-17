@@ -1,0 +1,57 @@
+// Local Docker Compose Grafana Alloy Log Collector (Go, Rust & Python containers)
+// Collects stdout/stderr from all praxis-* containers with multiline folding & secret redaction.
+
+discovery.docker "praxis_containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "praxis_docker_logs" {
+  targets = discovery.docker.praxis_containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(praxis-.*)"
+    target_label  = "service"
+    replacement   = "$1"
+  }
+  rule {
+    source_labels = ["service"]
+    regex         = ".+"
+    action        = "keep"
+  }
+}
+
+loki.source.docker "praxis_local" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.praxis_docker_logs.output
+  forward_to = [loki.process.local_pipeline.receiver]
+}
+
+loki.process "local_pipeline" {
+  stage.multiline {
+    firstline     = "^(\\{|\\d{4}-\\d{2}-\\d{2}T|\\[?INFO|\\[?WARN|\\[?ERROR|\\[?DEBUG)"
+    max_wait_time = "3s"
+    max_lines     = 128
+  }
+  stage.replace {
+    expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+)"
+    replace    = "[REDACTED]"
+  }
+  stage.json {
+    expressions = {
+      level = "level",
+    }
+  }
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

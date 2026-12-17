@@ -1,0 +1,77 @@
+// Grafana Alloy Kubernetes DaemonSet Log Collector Config (Go, Rust & Python Services)
+// Collects all Praxis container stdout/stderr zero-invasively with:
+// - Multiline exception/panic/backtrace folding (Go, Rust, Python)
+// - Pre-storage secret redaction (Bearer, Cookie, DSN, API keys, signed URLs)
+// - Native multi-tenant X-Scope-OrgID routing (tenant_id NOT used as Loki stream label)
+// - Strict low-cardinality stream labels: {service, level, env}
+
+discovery.kubernetes "praxis_pods" {
+  role = "pod"
+}
+
+discovery.relabel "praxis_pod_logs" {
+  targets = discovery.kubernetes.praxis_pods.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    regex         = "praxis-.*"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "env"
+  }
+}
+
+loki.source.kubernetes "praxis_containers" {
+  targets    = discovery.relabel.praxis_pod_logs.output
+  forward_to = [loki.process.praxis_pipeline.receiver]
+}
+
+loki.process "praxis_pipeline" {
+  // 1. Merge multiline stacktraces (Go goroutines, Rust backtraces, Python Tracebacks)
+  stage.multiline {
+    firstline     = "^(\\{|\\d{4}-\\d{2}-\\d{2}T|\\[?INFO|\\[?WARN|\\[?ERROR|\\[?DEBUG)"
+    max_wait_time = "3s"
+    max_lines     = 128
+  }
+
+  // 2. Redact sensitive tokens, cookies, DSNs, and signed URLs BEFORE storage
+  stage.replace {
+    expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+)"
+    replace    = "[REDACTED]"
+  }
+
+  // 3. Parse structured JSON fields when emitted by Go slog / Rust tracing_subscriber JSON
+  stage.json {
+    expressions = {
+      level     = "level",
+      tenant_id = "tenant_id",
+      trace_id  = "trace_id",
+    }
+  }
+
+  // 4. Native multi-tenant X-Scope-OrgID partition header (keeps tenant_id OUT of stream labels)
+  stage.tenant {
+    source = "tenant_id"
+  }
+
+  // 5. Strict low-cardinality Loki index labels only
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+
+  forward_to = [loki.write.multitenant_loki.receiver]
+}
+
+loki.write "multitenant_loki" {
+  endpoint {
+    url = env("LOKI_PUSH_URL")
+  }
+}

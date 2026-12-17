@@ -1,0 +1,94 @@
+{{- if and .Values.observabilityHA .Values.observabilityHA.alloy .Values.observabilityHA.alloy.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: praxis-observability-alloy
+  namespace: {{ .Values.observabilityHA.alloy.namespace | default .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: praxis-observability-alloy
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "namespaces", "nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: praxis-observability-alloy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: praxis-observability-alloy
+subjects:
+  - kind: ServiceAccount
+    name: praxis-observability-alloy
+    namespace: {{ .Values.observabilityHA.alloy.namespace | default .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: praxis-observability-alloy
+  namespace: {{ .Values.observabilityHA.alloy.namespace | default .Release.Namespace }}
+  labels:
+    app: praxis-observability-alloy
+    app.kubernetes.io/part-of: praxis-observability
+spec:
+  selector:
+    matchLabels:
+      app: praxis-observability-alloy
+  template:
+    metadata:
+      labels:
+        app: praxis-observability-alloy
+        app.kubernetes.io/part-of: praxis-observability
+    spec:
+      serviceAccountName: praxis-observability-alloy
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: alloy
+          image: {{ required "observabilityHA.alloy.image is required" .Values.observabilityHA.alloy.image }}
+          args:
+            - run
+            - /etc/alloy/config.alloy
+            - --storage.path=/tmp/alloy
+          env:
+            - name: LOKI_PUSH_URL
+              value: {{ required "observabilityHA.alloy.lokiPushURL is required" .Values.observabilityHA.alloy.lokiPushURL | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          volumeMounts:
+            - name: alloy-config
+              mountPath: /etc/alloy
+              readOnly: true
+            - name: varlogpods
+              mountPath: /var/log/pods
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp/alloy
+      volumes:
+        - name: alloy-config
+          configMap:
+            name: {{ .Values.observabilityHA.alloy.configMap | default "praxis-observability-alloy-config" }}
+        - name: varlogpods
+          hostPath:
+            path: /var/log/pods
+        - name: tmp
+          emptyDir: {}
+{{- end }}
