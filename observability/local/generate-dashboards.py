@@ -18,7 +18,7 @@ DASH_LINKS = [
         "keepTime": True,
         "tags": ["praxis"],
         "targetBlank": False,
-        "title": "Praxis Enterprise 监控面板导航 (01–07)",
+        "title": "Praxis Enterprise 监控面板导航 (01–09)",
         "type": "dashboards",
     }
 ]
@@ -253,12 +253,14 @@ d01 = make_dash(
     ["praxis", "overview"],
     [
         row(100, "一、全局健康与告警总览", 0),
-        stat_panel(1, "采集目标在线 (UP)", 0, 1, 4, 4, [t_prom("sum(up)", "UP")], th=thresholds([(None, "red"), (15, "orange"), (17, "green")])),
-        stat_panel(2, "离线目标 (DOWN)", 4, 1, 4, 4, [t_prom("count(up == 0) or vector(0)", "DOWN")], th=thresholds([(None, "green"), (1, "red")])),
-        stat_panel(3, "严重告警 (Critical)", 8, 1, 4, 4, [t_prom('count(ALERTS{alertstate="firing",severity="critical"}) or vector(0)', "Critical")], th=thresholds([(None, "green"), (1, "red")])),
-        stat_panel(4, "警告告警 (Warning)", 12, 1, 4, 4, [t_prom('count(ALERTS{alertstate="firing",severity="warning"}) or vector(0)', "Warning")], th=thresholds([(None, "green"), (1, "orange")])),
-        stat_panel(5, "观测管线健康率", 16, 1, 4, 4, [t_prom("avg(praxis:monitoring:pipeline_component_up)", "Pipeline")], unit="percentunit", th=thresholds([(None, "red"), (0.8, "orange"), (1, "green")])),
-        stat_panel(6, "LLM 熔断器状态", 20, 1, 4, 4, [t_prom('0 * max(domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="available"}) or 1 * max(domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="degraded"}) or 2 * max(domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="unavailable"})', "Circuit")], mappings=CIRCUIT_MAPPINGS, th=thresholds([(None, "green"), (1, "orange"), (2, "red")])),
+        stat_panel(1, "采集目标在线 (UP)", 0, 1, 3, 4, [t_prom("sum(up)", "UP")], th=thresholds([(None, "red"), (25, "orange"), (29, "green")])),
+        stat_panel(2, "黑盒拨测通过率", 3, 1, 3, 4, [t_prom('avg(probe_success{job="blackbox-http"})', "Blackbox")], unit="percentunit", th=thresholds([(None, "red"), (0.9, "orange"), (1, "green")])),
+        stat_panel(3, "PostgreSQL 连接压力", 6, 1, 3, 4, [t_prom("sum(pg_stat_database_numbackends) / clamp_min(max(pg_settings_max_connections), 1)", "PG Conn")], unit="percentunit", th=thresholds([(None, "green"), (0.6, "orange"), (0.8, "red")])),
+        stat_panel(4, "宿主机可用磁盘", 9, 1, 3, 4, [t_prom('min(node_filesystem_avail_bytes{mountpoint="/"} / clamp_min(node_filesystem_size_bytes{mountpoint="/"}, 1))', "Disk Free")], unit="percentunit", th=thresholds([(None, "red"), (0.15, "orange"), (0.3, "green")])),
+        stat_panel(5, "严重告警 (Critical)", 12, 1, 3, 4, [t_prom('count(ALERTS{alertstate="firing",severity="critical"}) or vector(0)', "Critical")], th=thresholds([(None, "green"), (1, "red")])),
+        stat_panel(6, "警告告警 (Warning)", 15, 1, 3, 4, [t_prom('count(ALERTS{alertstate="firing",severity="warning"}) or vector(0)', "Warning")], th=thresholds([(None, "green"), (1, "orange")])),
+        stat_panel(17, "观测管线健康率", 18, 1, 3, 4, [t_prom("avg(praxis:monitoring:pipeline_component_up)", "Pipeline")], unit="percentunit", th=thresholds([(None, "red"), (0.8, "orange"), (1, "green")])),
+        stat_panel(18, "LLM 熔断器状态", 21, 1, 3, 4, [t_prom('0 * max(domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="available"}) or 1 * max(domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="degraded"}) or 2 * max(domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="unavailable"})', "Circuit")], mappings=CIRCUIT_MAPPINGS, th=thresholds([(None, "green"), (1, "orange"), (2, "red")])),
 
         row(101, "二、各模块实时健康状态与活跃告警", 5),
         ts_panel(7, "各业务模块健康状态趋势 (0=健康 1=降级 2=不可用 3=未知)", 0, 6, 12, 8, [t_prom("domainry_owner_status", "{{owner}}")], mappings=STATUS_MAPPINGS, th=thresholds([(None, "green"), (1, "orange"), (2, "red"), (3, "purple")]), min_val=0, max_val=3),
@@ -450,6 +452,64 @@ d07 = make_dash(
     ],
 )
 
+# ---------------------------------------------------------------------------
+# 08 · PostgreSQL 数据库与 S3 对象存储 (14 panels)
+# ---------------------------------------------------------------------------
+d08 = make_dash(
+    "praxis-enterprise-database-storage",
+    "08 · PostgreSQL 数据库与 S3 对象存储",
+    ["praxis", "database", "postgresql", "s3"],
+    [
+        row(800, "一、PostgreSQL 与 S3 对象存储核心 KPI", 0),
+        stat_panel(1, "PostgreSQL 在线状态", 0, 1, 4, 4, [t_prom("pg_up")], mappings=UP_MAPPINGS, th=thresholds([(None, "red"), (1, "green")])),
+        stat_panel(2, "当前活跃连接数", 4, 1, 4, 4, [t_prom("sum(pg_stat_database_numbackends)")], th=thresholds([(None, "green"), (60, "orange"), (85, "red")])),
+        stat_panel(3, "连接池使用率", 8, 1, 4, 4, [t_prom("sum(pg_stat_database_numbackends) / clamp_min(max(pg_settings_max_connections), 1)")], unit="percentunit", th=thresholds([(None, "green"), (0.6, "orange"), (0.8, "red")])),
+        stat_panel(4, "Buffer 缓存命中率", 12, 1, 4, 4, [t_prom("sum(pg_stat_database_blks_hit) / clamp_min(sum(pg_stat_database_blks_hit) + sum(pg_stat_database_blks_read), 1)")], unit="percentunit", th=thresholds([(None, "red"), (0.9, "orange"), (0.98, "green")])),
+        stat_panel(5, "死锁计数 (5m)", 16, 1, 4, 4, [t_prom("sum(increase(pg_stat_database_deadlocks[5m])) or vector(0)")], th=thresholds([(None, "green"), (1, "red")])),
+        stat_panel(6, "S3 / MinIO 健康探针", 20, 1, 4, 4, [t_prom('probe_success{job="blackbox-http",instance=~".*praxis-s3.*"}')], mappings=UP_MAPPINGS, th=thresholds([(None, "red"), (1, "green")])),
+
+        row(801, "二、分库连接数、事务速率与缓存效率", 5),
+        ts_panel(7, "各业务库活跃连接数 (numbackends)", 0, 6, 12, 8, [t_prom('pg_stat_database_numbackends{datname=~"praxis_.*|postgres"}', "{{datname}}")]),
+        ts_panel(8, "事务提交 vs 回滚速率 (TPS)", 12, 6, 12, 8, [t_prom('sum by (datname) (rate(pg_stat_database_xact_commit{datname=~"praxis_.*"}[5m]))', "commit {{datname}}", "A"), t_prom('sum by (datname) (rate(pg_stat_database_xact_rollback{datname=~"praxis_.*"}[5m]))', "rollback {{datname}}", "B")], unit="ops"),
+        ts_panel(9, "各业务库元组读写速率 (Rows/s)", 0, 14, 12, 8, [t_prom('sum by (datname) (rate(pg_stat_database_tup_fetched{datname=~"praxis_.*"}[5m]))', "fetched {{datname}}", "A"), t_prom('sum by (datname) (rate(pg_stat_database_tup_inserted{datname=~"praxis_.*"}[5m]) + rate(pg_stat_database_tup_updated{datname=~"praxis_.*"}[5m]))', "writes {{datname}}", "B")], unit="ops"),
+        ts_panel(10, "各业务库锁数量与冲突 (pg_locks)", 12, 14, 12, 8, [t_prom('sum by (datname, mode) (pg_locks_count{datname=~"praxis_.*"})', "{{datname}} · {{mode}}")]),
+
+        row(802, "三、S3 对象存储探针耗时与慢 DB 链路", 22),
+        ts_panel(11, "S3 / MinIO 探针响应延迟 (秒)", 0, 23, 12, 7, [t_prom('probe_duration_seconds{job="blackbox-http",instance=~".*praxis-s3.*"}', "s3_probe_s")], unit="s"),
+        table_panel(12, "慢数据库调用链路 (TraceQL db.system != '' && duration > 50ms)", 12, 23, 12, 7, [t_tempo('{ span.db.system != "" && duration > 50ms }', 20)], ds=TEMPO),
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# 09 · 宿主机、黑盒拨测与接口治理 (14 panels)
+# ---------------------------------------------------------------------------
+d09 = make_dash(
+    "praxis-enterprise-infra-blackbox",
+    "09 · 宿主机资源、黑盒拨测与接口治理",
+    ["praxis", "infrastructure", "blackbox", "host"],
+    [
+        row(900, "一、宿主机与黑盒拨测核心 KPI", 0),
+        stat_panel(1, "宿主机 CPU 使用率", 0, 1, 4, 4, [t_prom('1 - avg(rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[5m]))')], unit="percentunit", th=thresholds([(None, "green"), (0.7, "orange"), (0.85, "red")])),
+        stat_panel(2, "宿主机内存使用率", 4, 1, 4, 4, [t_prom('1 - node_memory_MemAvailable_bytes{job="node-exporter"} / clamp_min(node_memory_MemTotal_bytes{job="node-exporter"}, 1)')], unit="percentunit", th=thresholds([(None, "green"), (0.75, "orange"), (0.88, "red")])),
+        stat_panel(3, "根分区可用磁盘比例", 8, 1, 4, 4, [t_prom('min(node_filesystem_avail_bytes{job="node-exporter",mountpoint="/"} / clamp_min(node_filesystem_size_bytes{job="node-exporter",mountpoint="/"}, 1))')], unit="percentunit", th=thresholds([(None, "red"), (0.15, "orange"), (0.3, "green")])),
+        stat_panel(4, "系统 1m Load Average", 12, 1, 4, 4, [t_prom('node_load1{job="node-exporter"}')], th=thresholds([(None, "green"), (8, "orange"), (16, "red")])),
+        stat_panel(5, "黑盒拨测全部通过率 (10 端点)", 16, 1, 4, 4, [t_prom('avg(probe_success{job="blackbox-http"})')], unit="percentunit", th=thresholds([(None, "red"), (0.9, "orange"), (1, "green")])),
+        stat_panel(6, "最慢端点拨测延迟", 20, 1, 4, 4, [t_prom('max(probe_duration_seconds{job="blackbox-http"})')], unit="s", th=thresholds([(None, "green"), (0.25, "orange"), (1.0, "red")])),
+
+        row(901, "二、全平台 10 大核心端点黑盒拨测 (Blackbox HTTP)", 5),
+        table_panel(7, "10 大核心服务 + S3 实时拨测状态表", 0, 6, 12, 8, [t_prom('probe_success{job="blackbox-http"}', "", instant=True, fmt="table")], mappings=UP_MAPPINGS),
+        ts_panel(8, "各核心端点黑盒拨测总耗时 (秒)", 12, 6, 12, 8, [t_prom('probe_duration_seconds{job="blackbox-http"}', "{{instance}}")], unit="s", th=thresholds([(None, "green"), (0.25, "orange"), (1.0, "red")])),
+        ts_panel(9, "HTTP 阶段耗时分解 (Connect / Processing / Transfer)", 0, 14, 12, 7, [t_prom('probe_http_duration_seconds{job="blackbox-http"}', "{{instance}} · {{phase}}")], unit="s"),
+        ts_panel(10, "各端点返回 HTTP 状态码", 12, 14, 12, 7, [t_prom('probe_http_status_code{job="blackbox-http"}', "{{instance}}")]),
+
+        row(902, "三、宿主机 CPU / 内存 / 磁盘 / 网络", 21),
+        ts_panel(11, "宿主机 CPU 模式分解 (user / system / iowait)", 0, 22, 12, 8, [t_prom('avg by (mode) (rate(node_cpu_seconds_total{job="node-exporter",mode!="idle"}[5m]))', "{{mode}}")], unit="percentunit"),
+        ts_panel(12, "宿主机内存使用明细 (Total / Available / Cached)", 12, 22, 12, 8, [t_prom('node_memory_MemTotal_bytes{job="node-exporter"}', "Total", "A"), t_prom('node_memory_MemAvailable_bytes{job="node-exporter"}', "Available", "B"), t_prom('node_memory_Cached_bytes{job="node-exporter"}', "Cached", "C")], unit="bytes"),
+        ts_panel(13, "宿主机磁盘可用空间 (Bytes)", 0, 30, 12, 7, [t_prom('node_filesystem_avail_bytes{job="node-exporter",fstype!~"tmpfs|overlay|squashfs"}', "{{mountpoint}}")], unit="bytes"),
+        ts_panel(14, "宿主机网络收发速率 (Bytes/s)", 12, 30, 12, 7, [t_prom('sum by (device) (rate(node_network_receive_bytes_total{job="node-exporter",device!="lo"}[5m]))', "rx {{device}}", "A"), t_prom('sum by (device) (rate(node_network_transmit_bytes_total{job="node-exporter",device!="lo"}[5m]))', "tx {{device}}", "B")], unit="Bps"),
+    ],
+)
+
 all_dashboards = {
     "praxis-overview.json": d01,
     "praxis-services.json": d02,
@@ -458,6 +518,8 @@ all_dashboards = {
     "praxis-runtime-resources.json": d05,
     "praxis-observability-pipeline.json": d06,
     "praxis-traces.json": d07,
+    "praxis-database-storage.json": d08,
+    "praxis-infra-blackbox.json": d09,
 }
 
 total_panels = 0
