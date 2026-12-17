@@ -200,7 +200,20 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     volumes:
       - ./observability/local/datasources.yaml:/etc/grafana/provisioning/datasources/local.yaml:ro
+      - ./observability/local/dashboards.yaml:/etc/grafana/provisioning/dashboards/praxis.yaml:ro
+      - ./observability/local/dashboards:/etc/grafana/provisioning/dashboards/praxis:ro
       - grafana-data:/var/lib/grafana
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-praxis_admin}:${POSTGRES_PASSWORD:-praxis_e2e_admin_pw}@postgres:5432/postgres?sslmode=disable"
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    restart: unless-stopped
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
   monitoring:
     healthcheck:
       <<: *local-ready
@@ -212,6 +225,8 @@ services:
       PRAXIS_MONITORING_PROMETHEUS_REGISTRY_FILE: /registry/prometheus.json
       PRAXIS_MONITORING_ALERTMANAGER_REGISTRY_FILE: /registry/alerts.json
       PRAXIS_MONITORING_GRAFANA_REGISTRY_FILE: /registry/grafana.json
+      PRAXIS_MONITORING_TEMPO_URL: http://tempo:3200
+      PRAXIS_MONITORING_LOKI_URL: http://loki:3100
     volumes:
       - local-probes:/run/local-probes:ro
       - monitoring-registry:/registry:ro

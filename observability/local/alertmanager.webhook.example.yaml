@@ -1,0 +1,11 @@
+# 外部告警通知通道配置示例（飞书 / 企业微信 / Slack / 自定义 Webhook）
+# 将对应 webhook_configs 复制到 observability/local/alertmanager.yaml 的 console-critical / console receiver 下即可生效。
+receivers:
+  - name: console-critical
+    webhook_configs:
+      # 1. 飞书自定义机器人 / 告警转发网关
+      - url: "https://open.feishu.cn/open-apis/bot/v2/hook/<YOUR_FEISHU_TOKEN>"
+        send_resolved: true
+      # 2. 企业微信 / Slack / 通用 Alertmanager Webhook
+      # - url: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=<YOUR_WECOM_KEY>"
+      #   send_resolved: true
