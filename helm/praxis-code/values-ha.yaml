@@ -75,3 +75,37 @@ observabilityHA:
     externalDeadMansSwitchSecret: praxis-external-deadmans-switch
     intervalSeconds: 30
     heartbeatTimeoutSeconds: 180
+
+# 1,000+ Tenant Database & Redis HA Topology
+databaseTopology:
+  pgbouncer:
+    enabled: true
+    replicas: 2
+    image: bitnami/pgbouncer:1.23.1@sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    poolMode: transaction
+    maxClientConn: 4000
+    defaultPoolSize: 40
+    authSecret: praxis-pgbouncer-auth
+  # 3-way physical database split to isolate hot ledger/audit writes from auth & control plane
+  databases:
+    core:
+      services: [praxis-identity, praxis-control, praxis-secret, praxis-console]
+      dsnSecret: praxis-pg-core-dsn
+    ledgerAudit:
+      services: [praxis-llm-usage, praxis-llm-guard]
+      dsnSecret: praxis-pg-ledger-audit-dsn
+      monthlyPartitioningEnabled: true
+    observability:
+      services: [praxis-monitoring, grafana]
+      dsnSecret: praxis-pg-observability-dsn
+
+redisHA:
+  enabled: true
+  mode: sentinel
+  replicas: 3
+  tlsEnabled: true
+  authSecret: praxis-redis-ha-auth
+  uses:
+    - llm-gateway-tenant-ratelimit
+    - control-relay-ws-pubsub
+    - identity-session-cache

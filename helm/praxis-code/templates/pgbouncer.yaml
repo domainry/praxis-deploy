@@ -1,0 +1,78 @@
+{{- if and .Values.databaseTopology .Values.databaseTopology.pgbouncer .Values.databaseTopology.pgbouncer.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-pgbouncer
+  labels:
+    app: praxis-pgbouncer
+spec:
+  replicas: {{ .Values.databaseTopology.pgbouncer.replicas | default 2 }}
+  selector:
+    matchLabels:
+      app: praxis-pgbouncer
+  template:
+    metadata:
+      labels:
+        app: praxis-pgbouncer
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pgbouncer
+          image: {{ required "databaseTopology.pgbouncer.image is required" .Values.databaseTopology.pgbouncer.image }}
+          env:
+            - name: PGBOUNCER_POOL_MODE
+              value: {{ .Values.databaseTopology.pgbouncer.poolMode | default "transaction" | quote }}
+            - name: PGBOUNCER_MAX_CLIENT_CONN
+              value: {{ .Values.databaseTopology.pgbouncer.maxClientConn | default 4000 | quote }}
+            - name: PGBOUNCER_DEFAULT_POOL_SIZE
+              value: {{ .Values.databaseTopology.pgbouncer.defaultPoolSize | default 40 | quote }}
+            - name: PGBOUNCER_SERVER_IDLE_TIMEOUT
+              value: "60"
+            - name: PGBOUNCER_CLIENT_TLS_SSLMODE
+              value: "require"
+            - name: PGBOUNCER_SERVER_TLS_SSLMODE
+              value: "require"
+          ports:
+            - name: pgbouncer
+              containerPort: 6432
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: pgbouncer-auth
+              mountPath: /etc/pgbouncer/auth
+              readOnly: true
+      volumes:
+        - name: pgbouncer-auth
+          secret:
+            secretName: {{ required "databaseTopology.pgbouncer.authSecret is required" .Values.databaseTopology.pgbouncer.authSecret }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-pgbouncer
+  labels:
+    app: praxis-pgbouncer
+spec:
+  selector:
+    app: praxis-pgbouncer
+  ports:
+    - name: pgbouncer
+      port: 6432
+      targetPort: pgbouncer
+{{- end }}

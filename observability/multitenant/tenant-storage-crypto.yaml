@@ -1,0 +1,26 @@
+# Praxis 1,000-Tenant Object Storage Prefix Isolation & Per-Tenant DEK Envelope Policy
+schema_version: 1
+
+object_storage:
+  bucket_prefix_template: "tenants/{tenant_id}/"
+  canary_isolated_prefix: "_praxis-obs-canary/"
+  enforce_prefix_iam_boundary: true
+  lifecycle_rules:
+    - name: expire-ephemeral-uploads
+      prefix_suffix: "tmp/"
+      expiration_days: 7
+    - name: transition-cold-recordings
+      prefix_suffix: "recordings/"
+      transition_ia_days: 30
+      expiration_days: 365
+
+envelope_encryption:
+  provider: kms_or_vault_transit
+  key_hierarchy:
+    kek: platform_kms_master_key
+    dek_scope: per_tenant
+    dek_rotation_days: 90
+  crypto_shredding:
+    enabled: true
+    on_tenant_offboard: destroy_tenant_dek_immediately
+    audit_required: true
