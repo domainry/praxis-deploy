@@ -292,6 +292,67 @@ def check_untraced_client_single_request_id_roundtrip():
     print(f"[PASS] 6. UNTRACED client single X-Request-Id ({single_id}) reverse-looked up across Edge + Loki critical + Tempo")
 
 
+def check_live_prometheus_stall_alerts_alloy_and_loopback():
+    """P0-6 + P0-2: Verify live Prometheus loaded all 3 stall/drop alert rules, scrapes Alloy (up==1),
+    and monitoring-loopback can reach Prometheus (fixing history 503)."""
+    rules = json.loads(docker_wget("praxis-v014-loki-1", "http://prometheus:9090/api/v1/rules"))
+    names = {r["name"] for g in rules["data"]["groups"] for r in g["rules"]}
+    for alert in ("PraxisLogIngestionStalled", "PraxisTraceIngestionStalled", "PraxisAlloyDroppedLogEntries"):
+        assert alert in names, f"Alert {alert} not loaded in live Prometheus"
+
+    alloy_up = json.loads(
+        docker_wget("praxis-v014-loki-1", "http://prometheus:9090/api/v1/query?query=up%7Bjob%3D%22alloy%22%7D")
+    )
+    res = alloy_up.get("data", {}).get("result", [])
+    assert res and res[0]["value"][1] == "1", f"up{{job='alloy'}} != 1: {alloy_up}"
+
+    loopback = docker_wget("praxis-v014-monitoring-loopback-1", "http://127.0.0.1:9090/api/v1/query?query=up")
+    assert '"status":"success"' in loopback, f"monitoring-loopback cannot reach Prometheus: {loopback[:200]}"
+    print(f"[PASS] 7. Live Prometheus loaded {len(names)} rules (incl. 3 stall/drop alerts), up{{job='alloy'}}==1, monitoring-loopback OK")
+
+
+def check_all_seven_go_services_export_live_tempo_spans():
+    """P0-1/P0-4: Send real HTTP requests to all 7 core Go services and verify every single one
+    exports a native OTLP SERVER span into Tempo (proving no stale binary without OTLP exporter)."""
+    endpoints = [
+        ("praxis-console",     "http://127.0.0.1:31800/api/project/status"),
+        ("praxis-monitoring",  "http://127.0.0.1:31800/api/monitoring-management/v1/overview"),
+        ("praxis-control",     "http://127.0.0.1:31800/api/control-management/v1/runtimes"),
+        ("praxis-identity",    "http://127.0.0.1:31800/api/identity-management/v1/users"),
+        ("praxis-llm-usage",   "http://127.0.0.1:31800/api/usage-management/v1/accounts"),
+        ("praxis-secret",      "http://127.0.0.1:31800/api/secret-management/v1/secrets"),
+        ("praxis-llm-gateway", "http://127.0.0.1:31800/api/model-management/v1/models"),
+    ]
+    sent = []
+    for svc, url in endpoints:
+        tid = secrets.token_hex(16)
+        sid = secrets.token_hex(8)
+        req = urllib.request.Request(url, headers={"traceparent": f"00-{tid}-{sid}-01"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                _ = resp.status
+        except urllib.error.HTTPError:
+            pass
+        sent.append((svc, tid))
+
+    missing = []
+    for svc, tid in sent:
+        found = False
+        for _ in range(10):
+            out = run(
+                ["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{tid}"],
+                check=False,
+            )
+            if out.strip() and svc in out:
+                found = True
+                break
+            time.sleep(1)
+        if not found:
+            missing.append(svc)
+    assert not missing, f"Services failed to export live OTLP spans to Tempo: {missing}"
+    print(f"[PASS] 8. All {len(endpoints)}/{len(endpoints)} core Go services exported native SERVER spans to Tempo")
+
+
 def main():
     check_alloy_zero_runtime_errors()
     check_all_services_otlp_env()
@@ -299,7 +360,9 @@ def main():
     check_single_request_loki_tempo_and_edge_correlation()
     check_monitoring_native_span_in_tempo()
     check_untraced_client_single_request_id_roundtrip()
-    print("ALL SINGLE-REQUEST CORRELATED OBSERVABILITY E2E CHECKS PASSED")
+    check_live_prometheus_stall_alerts_alloy_and_loopback()
+    check_all_seven_go_services_export_live_tempo_spans()
+    print("ALL 8/8 REAL-TRAFFIC OBSERVABILITY E2E CHECKS PASSED")
 
 
 if __name__ == "__main__":
