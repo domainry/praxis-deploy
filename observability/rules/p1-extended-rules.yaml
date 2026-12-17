@@ -191,9 +191,24 @@ groups:
           recovery: "消费者恢复处理且 rate(praxis_queue_completed_total[5m]) > 0。"
           runbook_url: "https://docs.praxis.internal/runbooks/async-queue-stalled"
 
-  # P1-06: Telemetry Cost, Budget & Collector Degradation
+  # P1-06: Telemetry Cost, Budget & Collector Degradation + Watchdog Dead-Man's-Switch
   - name: praxis_p1_telemetry_cost
     rules:
+      - alert: PraxisWatchdogDeadMansSwitch
+        expr: vector(1)
+        labels:
+          severity: info
+          owner: monitoring
+          service: prometheus
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Prometheus 监控链路常亮死信心跳"
+          impact: "若集群外接收端超过 3 分钟未收到此心跳，表明监控链路或整个 K8s 集群失联。"
+          first_query: "up{job=\"prometheus\"}"
+          recovery: "集群外接收端重新收到 PraxisWatchdogDeadMansSwitch 心跳。"
+          runbook_url: "https://docs.praxis.internal/runbooks/watchdog-deadmans-switch"
+
       - alert: PraxisCollectorDroppedSpans
         expr: sum(increase(otelcol_exporter_send_failed_spans_total[5m])) > 0
         for: 2m

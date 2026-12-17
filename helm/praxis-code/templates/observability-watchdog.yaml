@@ -1,0 +1,89 @@
+{{- if and .Values.observabilityHA .Values.observabilityHA.watchdog .Values.observabilityHA.watchdog.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-observability-watchdog
+  namespace: {{ .Values.observabilityHA.watchdog.namespace | default .Release.Namespace }}
+  labels:
+    app: praxis-observability-watchdog
+    app.kubernetes.io/part-of: praxis-observability-watchdog
+spec:
+  replicas: {{ .Values.observabilityHA.watchdog.replicas | default 2 }}
+  selector:
+    matchLabels:
+      app: praxis-observability-watchdog
+  template:
+    metadata:
+      labels:
+        app: praxis-observability-watchdog
+        app.kubernetes.io/part-of: praxis-observability-watchdog
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # Schedule away from Prometheus and Alertmanager nodes to isolate failure domains
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                      - praxis-prometheus
+                      - praxis-alertmanager
+                      - praxis-observability-watchdog
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: watchdog
+          image: {{ required "observabilityHA.watchdog.image is required" .Values.observabilityHA.watchdog.image }}
+          args:
+            - --prometheus
+            - {{ required "observabilityHA.watchdog.prometheusURL is required" .Values.observabilityHA.watchdog.prometheusURL | quote }}
+            - --manifest
+            - /etc/praxis-watchdog/profiles.json
+            - --profile
+            - ha
+            - --interval
+            - {{ .Values.observabilityHA.watchdog.intervalSeconds | default 30 | quote }}
+            - --heartbeat-timeout
+            - {{ .Values.observabilityHA.watchdog.heartbeatTimeoutSeconds | default 180 | quote }}
+            - --listen
+            - 0.0.0.0:9199
+          env:
+            - name: WATCHDOG_WEBHOOK_URL_FILE
+              value: /run/secrets/watchdog/external-webhook-url
+          ports:
+            - name: http
+              containerPort: 9199
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: profiles
+              mountPath: /etc/praxis-watchdog
+              readOnly: true
+            - name: webhook-secret
+              mountPath: /run/secrets/watchdog
+              readOnly: true
+      volumes:
+        - name: profiles
+          configMap:
+            name: {{ .Values.observabilityHA.watchdog.profilesConfigMap | default "praxis-observability-profiles" }}
+        - name: webhook-secret
+          secret:
+            secretName: {{ required "observabilityHA.watchdog.webhookSecret is required" .Values.observabilityHA.watchdog.webhookSecret }}
+{{- end }}

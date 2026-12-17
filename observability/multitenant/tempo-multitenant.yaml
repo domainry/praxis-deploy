@@ -1,0 +1,49 @@
+# Kubernetes Multi-Tenant Tempo Configuration (2,000 - 5,000+ Tenants)
+# Key design:
+# - multitenancy_enabled: true -> enforces X-Scope-OrgID isolation for ingestion and search
+# - S3/OSS object storage backend + 14d block retention
+# - Pair with OTel Collector tail_sampling (100% errors/5xx/slow, 1-5% normal baseline)
+
+multitenancy_enabled: true
+
+server:
+  http_listen_port: 3200
+  grpc_listen_port: 9095
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    block_retention: 336h # 14d retention
+
+storage:
+  trace:
+    backend: s3
+    s3:
+      bucket: praxis-observability-tempo
+      insecure: false
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+overrides:
+  defaults:
+    ingestion:
+      rate_limit_bytes: 5000000
+      burst_size_bytes: 10000000
+      max_traces_per_user: 5000
+    global:
+      max_bytes_per_trace: 5000000
+    metrics_generator:
+      processors: [service-graphs, span-metrics]

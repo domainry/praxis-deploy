@@ -54,6 +54,18 @@ def validate_ha_values(path: pathlib.Path) -> list[str]:
         c = ha.get(comp) or {}
         if int(c.get("replicas") or 0) < 2 or not c.get("objectStorageSecret") or not c.get("retentionPeriod"):
             errors.append(f"{comp} must run >= 2 replicas with objectStorageSecret and retentionPeriod")
+    if not (ha.get("loki") or {}).get("authEnabled"):
+        errors.append("loki.authEnabled must be true for native X-Scope-OrgID multi-tenancy")
+    if not (ha.get("tempo") or {}).get("multitenancyEnabled"):
+        errors.append("tempo.multitenancyEnabled must be true for native X-Scope-OrgID multi-tenancy")
+
+    wd = ha.get("watchdog") or {}
+    if not wd.get("enabled") or int(wd.get("replicas") or 0) < 2:
+        errors.append("watchdog must be enabled with >= 2 replicas in HA mode")
+    if not DIGEST_RE.search(str(wd.get("image") or "")):
+        errors.append("watchdog.image must be pinned by @sha256 digest")
+    if not wd.get("webhookSecret") or not wd.get("externalDeadMansSwitchSecret"):
+        errors.append("watchdog requires webhookSecret and externalDeadMansSwitchSecret")
 
     return errors
 

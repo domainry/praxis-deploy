@@ -52,6 +52,7 @@ observabilityHA:
     replicas: 2
     retentionPeriod: 30d
     objectStorageSecret: praxis-observability-s3-credentials
+    authEnabled: true
     tls:
       enabled: true
 
@@ -59,5 +60,18 @@ observabilityHA:
     replicas: 2
     retentionPeriod: 14d
     objectStorageSecret: praxis-observability-s3-credentials
+    multitenancyEnabled: true
     tls:
       enabled: true
+
+  watchdog:
+    enabled: true
+    namespace: praxis-observability-watchdog
+    replicas: 2
+    image: ghcr.io/domainry/praxis-observability-watchdog:0.1.4@sha256:6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b
+    prometheusURL: https://praxis-prometheus.praxis-monitoring.svc.cluster.local:9090
+    profilesConfigMap: praxis-observability-profiles
+    webhookSecret: praxis-watchdog-external-webhook
+    externalDeadMansSwitchSecret: praxis-external-deadmans-switch
+    intervalSeconds: 30
+    heartbeatTimeoutSeconds: 180

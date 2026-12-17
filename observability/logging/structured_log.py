@@ -8,8 +8,11 @@ import re
 import time
 from typing import Any
 
-# Low-cardinality Loki index labels ONLY (high-cardinality IDs stay in JSON body)
+# Low-cardinality Loki index labels ONLY (high-cardinality IDs stay in JSON body).
+# In K8s multi-tenant production (native_multitenancy=True), tenant_id is moved out of stream
+# labels into Loki's native X-Scope-OrgID partition header to avoid thousands-of-tenants stream explosion.
 ALLOWED_LOKI_LABELS = frozenset({"service", "env", "level", "tenant_id"})
+ALLOWED_LOKI_LABELS_NATIVE_MT = frozenset({"service", "env", "level"})
 
 # Field allowlist for structured log records
 ALLOWED_LOG_FIELDS = frozenset({
@@ -73,10 +76,16 @@ def fold_multiline(lines: list[str]) -> list[str]:
     return folded
 
 
-def format_structured_log(record: dict[str, Any], transport: str = "otlp") -> tuple[dict[str, str], str]:
+def format_structured_log(
+    record: dict[str, Any],
+    transport: str = "otlp",
+    native_multitenancy: bool = False,
+) -> tuple[dict[str, str], str]:
     """Return (loki_labels, json_line) obeying single-source transport, allowlist, and scrubbing.
 
     transport must be either 'stdout' or 'otlp' (mutually exclusive to avoid duplicate ingestion).
+    When native_multitenancy=True, tenant_id is excluded from Loki stream labels (use
+    tenant_scope_headers() to set X-Scope-OrgID on the Loki/OTLP push request instead).
     """
     if transport not in ("stdout", "otlp"):
         raise ValueError("transport must be 'stdout' or 'otlp'")
@@ -103,5 +112,13 @@ def format_structured_log(record: dict[str, Any], transport: str = "otlp") -> tu
         else:
             clean[k] = v
 
-    labels = {k: str(clean[k]) for k in ALLOWED_LOKI_LABELS if clean.get(k)}
+    allowed = ALLOWED_LOKI_LABELS_NATIVE_MT if native_multitenancy else ALLOWED_LOKI_LABELS
+    labels = {k: str(clean[k]) for k in allowed if clean.get(k)}
     return labels, json.dumps(clean, separators=(",", ":"), sort_keys=True)
+
+
+def tenant_scope_headers(tenant_id: str) -> dict[str, str]:
+    tid = str(tenant_id or "").strip()
+    if not tid:
+        raise ValueError("tenant_id is required for X-Scope-OrgID")
+    return {"X-Scope-OrgID": tid}
