@@ -276,3 +276,18 @@ groups:
           first_query: "sum(increase(loki_write_dropped_entries_total[5m]))"
           recovery: "连续 5m 内丢弃条数归零。"
           runbook_url: "https://docs.praxis.internal/runbooks/alloy-dropped-logs"
+
+      - alert: PraxisServiceTelemetryTargetDown
+        expr: up{job=~"praxis-.*|alloy|otel-collector|loki|tempo"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          owner: monitoring
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "单个服务观测抓取目标不可达（单服务断流）"
+          impact: "即使其他服务仍在正常上报，该服务的指标与健康信号已中断。"
+          first_query: "up{job=~\"praxis-.*|alloy|otel-collector|loki|tempo\"} == 0"
+          recovery: "目标恢复 up == 1 持续 1m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/service-telemetry-target-down"
