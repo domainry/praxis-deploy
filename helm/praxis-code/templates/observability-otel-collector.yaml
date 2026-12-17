@@ -1,0 +1,174 @@
+{{- if and .Values.observabilityHA .Values.observabilityHA.otelCollector .Values.observabilityHA.otelCollector.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector-receiver
+  namespace: {{ .Values.observabilityHA.otelCollector.namespace | default .Release.Namespace }}
+  labels:
+    app: praxis-otel-collector-receiver
+    app.kubernetes.io/part-of: praxis-observability
+spec:
+  selector:
+    app: praxis-otel-collector-receiver
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-otel-collector-receiver
+  namespace: {{ .Values.observabilityHA.otelCollector.namespace | default .Release.Namespace }}
+  labels:
+    app: praxis-otel-collector-receiver
+    app.kubernetes.io/part-of: praxis-observability
+spec:
+  replicas: {{ .Values.observabilityHA.otelCollector.receiverReplicas | default 2 }}
+  selector:
+    matchLabels:
+      app: praxis-otel-collector-receiver
+  template:
+    metadata:
+      labels:
+        app: praxis-otel-collector-receiver
+        app.kubernetes.io/part-of: praxis-observability
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: otel-collector
+          image: {{ required "observabilityHA.otelCollector.image is required" .Values.observabilityHA.otelCollector.image }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          ports:
+            - containerPort: 4317
+              name: otlp-grpc
+            - containerPort: 4318
+              name: otlp-http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1280Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol/config.yaml
+              subPath: collector.enterprise-receiver.yaml
+              readOnly: true
+            - name: tls-certs
+              mountPath: /etc/otelcol/certs
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Values.observabilityHA.otelCollector.configMap | default "praxis-otel-collector-config" }}
+        - name: tls-certs
+          secret:
+            secretName: {{ .Values.observabilityHA.otelCollector.tlsSecretName | default "praxis-otel-collector-mtls" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector-sampling
+  namespace: {{ .Values.observabilityHA.otelCollector.namespace | default .Release.Namespace }}
+  labels:
+    app: praxis-otel-collector-sampling
+    app.kubernetes.io/part-of: praxis-observability
+spec:
+  clusterIP: None
+  selector:
+    app: praxis-otel-collector-sampling
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: praxis-otel-collector-sampling
+  namespace: {{ .Values.observabilityHA.otelCollector.namespace | default .Release.Namespace }}
+  labels:
+    app: praxis-otel-collector-sampling
+    app.kubernetes.io/part-of: praxis-observability
+spec:
+  serviceName: otel-collector-sampling
+  replicas: {{ .Values.observabilityHA.otelCollector.samplingReplicas | default 2 }}
+  selector:
+    matchLabels:
+      app: praxis-otel-collector-sampling
+  template:
+    metadata:
+      labels:
+        app: praxis-otel-collector-sampling
+        app.kubernetes.io/part-of: praxis-observability
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: otel-collector
+          image: {{ required "observabilityHA.otelCollector.image is required" .Values.observabilityHA.otelCollector.image }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          ports:
+            - containerPort: 4317
+              name: otlp-grpc
+            - containerPort: 4318
+              name: otlp-http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1792Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol/config.yaml
+              subPath: collector.enterprise.yaml
+              readOnly: true
+            - name: tls-certs
+              mountPath: /etc/otelcol/certs
+              readOnly: true
+            - name: queue-storage
+              mountPath: /var/lib/otelcol/queue
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Values.observabilityHA.otelCollector.configMap | default "praxis-otel-collector-config" }}
+        - name: tls-certs
+          secret:
+            secretName: {{ .Values.observabilityHA.otelCollector.tlsSecretName | default "praxis-otel-collector-mtls" }}
+  volumeClaimTemplates:
+    - metadata:
+        name: queue-storage
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.observabilityHA.otelCollector.queueStorageSize | default "5Gi" }}
+{{- end }}

@@ -226,7 +226,17 @@ def check_monitoring_native_span_in_tempo():
         if found:
             break
     assert found, f"Native praxis-monitoring SERVER span not found in Tempo for {trace_id}"
-    print(f"[PASS] 5. Real HTTP request produced native praxis-monitoring SERVER span in Tempo ({trace_id})")
+
+    loki_mon_ok = False
+    for _ in range(8):
+        q = urllib.parse.urlencode({"query": f'{{env="local", service_name="praxis-monitoring", priority="critical"}} |= "{trace_id}"', "limit": "5"})
+        data = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}"))
+        if data.get("data", {}).get("result"):
+            loki_mon_ok = True
+            break
+        time.sleep(1)
+    assert loki_mon_ok, f"praxis-monitoring critical app log not found in Loki for trace_id={trace_id}"
+    print(f"[PASS] 5. Real HTTP request correlated across Tempo + Loki critical app log for praxis-monitoring ({trace_id})")
 
 
 def check_untraced_client_single_request_id_roundtrip():
