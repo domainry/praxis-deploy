@@ -1,23 +1,91 @@
-// Local Docker Compose Grafana Alloy Log Collector (Go, Rust & Python containers)
-// Collects stdout/stderr from all praxis-* containers with multiline folding & secret redaction.
+// Local Docker Compose Grafana Alloy Log Collector (P0.1)
+// - Explicit Compose project allowlist (excludes dynamic --log-driver=none Runtime containers & alloy self-logs)
+// - Canonical low-cardinality labels: {service_name, env, source, priority, level}
+// - Priority split: critical (WARN/ERROR/FATAL/PANIC/4xx/5xx) bypasses standard INFO rate-limit budget
+// - Multiline folding + secret redaction before Loki ingestion
 
 discovery.docker "praxis_containers" {
-  host = "unix:///var/run/docker.sock"
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
 }
 
 discovery.relabel "praxis_docker_logs" {
   targets = discovery.docker.praxis_containers.targets
 
+  // 1. Strictly drop dynamic Runtime containers (--log-driver=none) and Alloy itself
   rule {
     source_labels = ["__meta_docker_container_name"]
-    regex         = "/(praxis-.*)"
-    target_label  = "service"
-    replacement   = "$1"
+    regex         = "/(praxis-runtime-.*|.*alloy.*)"
+    action        = "drop"
+  }
+
+  // 2. Keep only containers belonging to the Praxis Compose project
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "praxis-.*"
+    action        = "keep"
+  }
+
+  // 3. Keep only explicitly allowlisted platform & infra services
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(console|control|identity|model|usage|guard|secret|plugins|git-broker|monitoring|node|relay|edge|postgres|loki|tempo|otel-collector|prometheus|alertmanager|grafana)"
+    action        = "keep"
+  }
+
+  // 4. Normalize canonical service_name (stable, low-cardinality)
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service_name"
+    replacement   = "praxis-$1"
   }
   rule {
-    source_labels = ["service"]
-    regex         = ".+"
-    action        = "keep"
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "model"
+    target_label  = "service_name"
+    replacement   = "praxis-llm-gateway"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "usage"
+    target_label  = "service_name"
+    replacement   = "praxis-llm-usage"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "guard"
+    target_label  = "service_name"
+    replacement   = "praxis-llm-guard"
+  }
+
+  // 5. Classify source: app | edge | infra | observability
+  rule {
+    target_label = "source"
+    replacement  = "app"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "edge"
+    target_label  = "source"
+    replacement   = "edge"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "postgres"
+    target_label  = "source"
+    replacement   = "infra"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(loki|tempo|otel-collector|prometheus|alertmanager|grafana)"
+    target_label  = "source"
+    replacement   = "observability"
+  }
+
+  // 6. Fixed environment label
+  rule {
+    target_label = "env"
+    replacement  = "local"
   }
 }
 
@@ -28,25 +96,59 @@ loki.source.docker "praxis_local" {
 }
 
 loki.process "local_pipeline" {
+  // 1. Fold multiline stacktraces (Go, Rust, Python) up to 128 lines / 3s
   stage.multiline {
     firstline     = "^(\\{|\\d{4}-\\d{2}-\\d{2}T|\\[?INFO|\\[?WARN|\\[?ERROR|\\[?DEBUG)"
     max_wait_time = "3s"
     max_lines     = 128
   }
+
+  // 2. Redact sensitive tokens, cookies, DSNs, API keys, and signed URLs
   stage.replace {
-    expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+)"
+    expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+|(?:password|secret|token)=[^\\s&\"']+)"
     replace    = "[REDACTED]"
   }
+
+  // 3. Extract level from JSON logs (normalize to uppercase fixed enum)
   stage.json {
     expressions = {
-      level = "level",
+      level       = "level",
+      http_status = "http_status",
     }
   }
+
+  // 4. Default priority = standard; upgrade WARN/ERROR/FATAL/PANIC or HTTP >= 400 to critical
+  stage.static_labels {
+    values = {
+      priority = "standard",
+    }
+  }
+  stage.match {
+    selector = "{service_name=~\".+\"} |~ \"(?i)(\\\"level\\\"\\\\s*:\\\\s*\\\"(WARN|WARNING|ERROR|FATAL|PANIC)\\\"|level=(warn|error|fatal|panic)|panic:|\\\"http_status\\\"\\\\s*:\\\\s*[45]\\\\d\\\\d)\""
+    stage.static_labels {
+      values = {
+        priority = "critical",
+      }
+    }
+  }
+
+  // 5. Rate-limit ONLY standard logs (100 lines/s per stream, burst 200); critical logs bypass rate limits
+  stage.match {
+    selector = "{priority=\"standard\"}"
+    stage.limit {
+      rate  = 100
+      burst = 200
+      drop  = true
+    }
+  }
+
+  // 6. Strict low-cardinality Loki labels
   stage.labels {
     values = {
       level = "",
     }
   }
+
   forward_to = [loki.write.local_loki.receiver]
 }
 

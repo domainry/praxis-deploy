@@ -1,66 +1,121 @@
-// Grafana Alloy Kubernetes DaemonSet Log Collector Config (Go, Rust & Python Services)
-// Collects all Praxis container stdout/stderr zero-invasively with:
-// - Multiline exception/panic/backtrace folding (Go, Rust, Python)
-// - Pre-storage secret redaction (Bearer, Cookie, DSN, API keys, signed URLs)
-// - Native multi-tenant X-Scope-OrgID routing (tenant_id NOT used as Loki stream label)
-// - Strict low-cardinality stream labels: {service, level, env}
+// Grafana Alloy Kubernetes DaemonSet Log Collector Config (P0.1 Enterprise)
+// - Local-node pod discovery ONLY (filtered by spec.nodeName=NODE_NAME; zero cross-node duplicate reads)
+// - Reads local node CRI files (/var/log/pods/...) directly; does NOT require pods/log K8s API RBAC
+// - Excludes untrusted runtime workspace pods and Alloy itself
+// - Priority split: critical logs bypass standard INFO rate budget
+// - Trusted tenant binding via deployment env/label (never trusts arbitrary log JSON tenant_id)
+// - Strict low-cardinality Loki stream labels: {service_name, env, source, priority, level}
 
-discovery.kubernetes "praxis_pods" {
+discovery.kubernetes "local_node_pods" {
   role = "pod"
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + env("NODE_NAME")
+  }
 }
 
-discovery.relabel "praxis_pod_logs" {
-  targets = discovery.kubernetes.praxis_pods.targets
+discovery.relabel "praxis_pod_files" {
+  targets = discovery.kubernetes.local_node_pods.targets
 
+  // Drop untrusted user runtime pods and Alloy itself
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    regex         = "(praxis-runtime.*|praxis-observability-alloy)"
+    action        = "drop"
+  }
+
+  // Keep only allowlisted Praxis platform pods
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
     regex         = "praxis-.*"
     action        = "keep"
   }
+
+  // Map local CRI log path: /var/log/pods/<ns>_<pod>_<uid>/<container>/*.log
+  rule {
+    source_labels = [
+      "__meta_kubernetes_namespace",
+      "__meta_kubernetes_pod_name",
+      "__meta_kubernetes_pod_uid",
+      "__meta_kubernetes_pod_container_name",
+    ]
+    separator    = "/"
+    regex        = "([^/]+)/([^/]+)/([^/]+)/([^/]+)"
+    target_label = "__path__"
+    replacement  = "/var/log/pods/$1_$2_$3/$4/*.log"
+  }
+
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
-    target_label  = "service"
+    target_label  = "service_name"
   }
   rule {
     source_labels = ["__meta_kubernetes_namespace"]
     target_label  = "env"
   }
+  rule {
+    target_label = "source"
+    replacement  = "app"
+  }
 }
 
-loki.source.kubernetes "praxis_containers" {
-  targets    = discovery.relabel.praxis_pod_logs.output
+local.file_match "praxis_cri_logs" {
+  path_targets = discovery.relabel.praxis_pod_files.output
+}
+
+loki.source.file "praxis_containers" {
+  targets    = local.file_match.praxis_cri_logs.targets
   forward_to = [loki.process.praxis_pipeline.receiver]
 }
 
 loki.process "praxis_pipeline" {
-  // 1. Merge multiline stacktraces (Go goroutines, Rust backtraces, Python Tracebacks)
+  // 1. Parse CRI log envelope before multiline/JSON stages
+  stage.cri {}
+
+  // 2. Fold multiline stacktraces (Go goroutines, Rust backtraces, Python Tracebacks)
   stage.multiline {
     firstline     = "^(\\{|\\d{4}-\\d{2}-\\d{2}T|\\[?INFO|\\[?WARN|\\[?ERROR|\\[?DEBUG)"
     max_wait_time = "3s"
     max_lines     = 128
   }
 
-  // 2. Redact sensitive tokens, cookies, DSNs, and signed URLs BEFORE storage
+  // 3. Redact sensitive tokens, cookies, DSNs, API keys, and signed URLs BEFORE storage
   stage.replace {
-    expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+)"
+    expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+|(?:password|secret|token)=[^\\s&\"']+)"
     replace    = "[REDACTED]"
   }
 
-  // 3. Parse structured JSON fields when emitted by Go slog / Rust tracing_subscriber JSON
+  // 4. Parse structured JSON level (never trust raw log JSON tenant_id for X-Scope-OrgID)
   stage.json {
     expressions = {
-      level     = "level",
-      tenant_id = "tenant_id",
-      trace_id  = "trace_id",
+      level = "level",
     }
   }
 
-  // 4. Native multi-tenant X-Scope-OrgID partition header (keeps tenant_id OUT of stream labels)
-  stage.tenant {
-    source = "tenant_id"
+  // 5. Priority classification: critical bypasses standard INFO rate budget
+  stage.static_labels {
+    values = {
+      priority = "standard",
+    }
+  }
+  stage.match {
+    selector = "{service_name=~\".+\"} |~ \"(?i)(\\\"level\\\"\\\\s*:\\\\s*\\\"(WARN|WARNING|ERROR|FATAL|PANIC)\\\"|level=(warn|error|fatal|panic)|panic:|\\\"http_status\\\"\\\\s*:\\\\s*[45]\\\\d\\\\d)\""
+    stage.static_labels {
+      values = {
+        priority = "critical",
+      }
+    }
+  }
+  stage.match {
+    selector = "{priority=\"standard\"}"
+    stage.limit {
+      rate  = 100
+      burst = 200
+      drop  = true
+    }
   }
 
-  // 5. Strict low-cardinality Loki index labels only
+  // 6. Strict low-cardinality Loki index labels only
   stage.labels {
     values = {
       level = "",
@@ -72,6 +127,7 @@ loki.process "praxis_pipeline" {
 
 loki.write "multitenant_loki" {
   endpoint {
-    url = env("LOKI_PUSH_URL")
+    url       = env("LOKI_PUSH_URL")
+    tenant_id = env("PRAXIS_TRUSTED_TENANT_ID")
   }
 }

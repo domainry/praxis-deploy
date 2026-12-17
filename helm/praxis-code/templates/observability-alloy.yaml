@@ -11,7 +11,7 @@ metadata:
   name: praxis-observability-alloy
 rules:
   - apiGroups: [""]
-    resources: ["pods", "pods/log", "namespaces", "nodes"]
+    resources: ["pods", "namespaces", "nodes"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -57,10 +57,16 @@ spec:
           args:
             - run
             - /etc/alloy/config.alloy
-            - --storage.path=/tmp/alloy
+            - --storage.path=/var/lib/alloy/data
           env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             - name: LOKI_PUSH_URL
               value: {{ required "observabilityHA.alloy.lokiPushURL is required" .Values.observabilityHA.alloy.lokiPushURL | quote }}
+            - name: PRAXIS_TRUSTED_TENANT_ID
+              value: {{ .Values.observabilityHA.alloy.trustedTenantID | default "platform" | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -80,8 +86,8 @@ spec:
             - name: varlogpods
               mountPath: /var/log/pods
               readOnly: true
-            - name: tmp
-              mountPath: /tmp/alloy
+            - name: alloy-positions
+              mountPath: /var/lib/alloy/data
       volumes:
         - name: alloy-config
           configMap:
@@ -89,6 +95,8 @@ spec:
         - name: varlogpods
           hostPath:
             path: /var/log/pods
-        - name: tmp
-          emptyDir: {}
+        - name: alloy-positions
+          hostPath:
+            path: /var/lib/praxis-alloy
+            type: DirectoryOrCreate
 {{- end }}

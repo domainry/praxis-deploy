@@ -73,15 +73,17 @@ def encode(event):
     body = {
         'timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(end / 1e9)),
         'level': 'ERROR' if status >= 500 else ('WARN' if status >= 400 else 'INFO'),
-        'service': service,
-        'version': service_version,
+        'service_name': 'praxis-edge',
+        'target_service': service,
+        'service_version': service_version,
+        'env': env_name,
         'tenant_id': tenant_id,
         'request_id': request_id,
         'trace_id': trace_id,
         'span_id': span_id,
         'error_code': f'http_{status}' if status >= 400 else '',
         'method': method,
-        'status': status,
+        'http_status': status,
         'duration_ms': round(duration / 1e6, 3),
         'source': 'edge',
     }
@@ -108,10 +110,13 @@ def encode(event):
     )
     if parent_span_id:
         timing['parentSpanId'] = parent_span_id
-    return {
-        'traces': {'resourceSpans': [{'resource': resource, 'scopeSpans': [{'spans': [timing]}]}]},
+    emit_spans = os.environ.get('PRAXIS_EDGE_EMIT_SPANS', 'true').strip().lower() not in {'0', 'false', 'no'}
+    result = {
         'logs': {'resourceLogs': [{'resource': resource, 'scopeLogs': [{'logRecords': [record]}]}]},
     }
+    if emit_spans:
+        result['traces'] = {'resourceSpans': [{'resource': resource, 'scopeSpans': [{'spans': [timing]}]}]}
+    return result
 
 
 if __name__ == '__main__':

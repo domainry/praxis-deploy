@@ -3,8 +3,14 @@ x-local-ready: &local-ready
   timeout: 6s
   start_period: 20s
   retries: 4
+x-local-otel: &local-otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  PRAXIS_ENV: local
+  PRAXIS_VERSION: "0.1.4"
 services:
   console:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31800"]
@@ -14,6 +20,8 @@ services:
     volumes:
       - local-probes:/run/local-probes:ro
   control:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31900"]
@@ -23,6 +31,8 @@ services:
     volumes:
       - local-probes:/run/local-probes:ro
   secret:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31942"]
@@ -32,6 +42,8 @@ services:
     volumes:
       - local-probes:/run/local-probes:ro
   model:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31940"]
@@ -41,6 +53,8 @@ services:
     volumes:
       - local-probes:/run/local-probes:ro
   usage:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31941"]
@@ -50,6 +64,8 @@ services:
     volumes:
       - local-probes:/run/local-probes:ro
   guard:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31930"]
@@ -59,6 +75,8 @@ services:
     volumes:
       - local-probes:/run/local-probes:ro
   git-broker:
+    environment:
+      <<: *local-otel
     healthcheck:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31950"]
@@ -84,12 +102,25 @@ services:
       - node-scrape:/credentials:ro
       - ${LOCAL_NODE_API_TOKEN_FILE:?set LOCAL_NODE_API_TOKEN_FILE to node-api-token}:/credentials/node:ro
       - ${PRAXIS_RELAY_MONITORING_TOKEN_FILE}:/credentials/relay:ro
+  plugins:
+    environment:
+      <<: *local-otel
+  node:
+    environment:
+      <<: *local-otel
+  relay:
+    environment:
+      <<: *local-otel
   edge-events:
     image: python:3.13-alpine
     user: "10001:10001"
     read_only: true
     restart: unless-stopped
     networks: [edge, default]
+    environment:
+      PRAXIS_EDGE_EMIT_SPANS: "false"
+      PRAXIS_ENV: local
+      PRAXIS_VERSION: "0.1.4"
     command: [python, -B, /app/edge_events.py]
     volumes:
       - ./observability/local/edge_events.py:/app/edge_events.py:ro
@@ -153,6 +184,7 @@ services:
       <<: *local-ready
       test: ["CMD", "/run/local-probes/ready", "31810"]
     environment:
+      <<: *local-otel
       PRAXIS_IDENTITY_OAUTH_ORIGIN: http://127.0.0.1:31800
       PRAXIS_IDENTITY_OAUTH_CLIENTS_FILE: /run/config/praxis-identity/oauth/clients.json
     depends_on:
@@ -222,6 +254,7 @@ services:
       telemetry-init:
         condition: service_completed_successfully
     environment:
+      <<: *local-otel
       PRAXIS_MONITORING_PROMETHEUS_REGISTRY_FILE: /registry/prometheus.json
       PRAXIS_MONITORING_ALERTMANAGER_REGISTRY_FILE: /registry/alerts.json
       PRAXIS_MONITORING_GRAFANA_REGISTRY_FILE: /registry/grafana.json

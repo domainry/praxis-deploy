@@ -15,19 +15,21 @@
   header @consoleLogout +Set-Cookie "praxis_grafana_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
   # Keep only request class, duration and outcome. Never forward request URLs or headers.
   map {http.request.uri.path} {obs_service} {
-    ~^/api/identity(-management)?/ domainry-identity
+    ~^/api/identity(-management)?/ praxis-identity
     ~^/api/monitoring(-management)?/ praxis-monitoring
-    ~^/api/(control-management|code)/ praxis_control
-    ~^/api/model(-management)?/ praxis_llm_gateway
-    ~^/api/guard(-management)?/ praxis_llm_guard
-    ~^/api/usage(-management)?/ praxis_llm_usage
-    ~^/api/secret(-management)?/ praxis_secret
+    ~^/api/(control-management|code)/ praxis-control
+    ~^/api/model(-management)?/ praxis-llm-gateway
+    ~^/api/guard(-management)?/ praxis-llm-guard
+    ~^/api/usage(-management)?/ praxis-llm-usage
+    ~^/api/secret(-management)?/ praxis-secret
     ~^/api/plugins(-management)?/ praxis-plugins
     ~^/api/git/ praxis-git-broker
-    default praxis_console
+    default praxis-console
   }
   @obsApi path /api/*
   @obsSkip not path /api/*
+  request_header @obsApi X-Request-ID {http.request.uuid}
+  header @obsApi X-Request-ID {http.request.uuid}
   log_skip @obsSkip
   log_append @obsApi service_name {obs_service}
   log_append @obsApi request_method {http.request.method}
