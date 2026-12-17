@@ -1,0 +1,78 @@
+{
+  "uid": "praxis-enterprise-traces",
+  "title": "Praxis Enterprise · 链路追踪与慢调用",
+  "tags": ["praxis", "traces", "tempo", "loki"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "最近慢调用链路 (TraceQL > 250ms)",
+      "type": "table",
+      "datasource": { "type": "tempo", "uid": "praxis_tempo" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 10 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ duration > 250ms }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "title": "异常 / 报错链路 (TraceQL status=error)",
+      "type": "table",
+      "datasource": { "type": "tempo", "uid": "praxis_tempo" },
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 10 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ status = error }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "title": "所有服务最近链路 (点击 Trace ID 展开瀑布树)",
+      "type": "table",
+      "datasource": { "type": "tempo", "uid": "praxis_tempo" },
+      "gridPos": { "x": 0, "y": 10, "w": 24, "h": 9 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ }",
+          "limit": 30,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "title": "关联错误日志流 (Loki，含 TraceID 一键跳转)",
+      "type": "logs",
+      "datasource": { "type": "loki", "uid": "praxis_loki" },
+      "gridPos": { "x": 0, "y": 19, "w": 24, "h": 9 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=~\".+\"} |~ \"(?i)(error|warn|fail|timeout|503|409)\"",
+          "datasource": { "type": "loki", "uid": "praxis_loki" }
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    }
+  ]
+}

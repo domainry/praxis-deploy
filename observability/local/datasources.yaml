@@ -7,8 +7,15 @@ datasources:
     access: proxy
     editable: false
     jsonData:
+      httpMethod: GET
+      serviceMap:
+        datasourceUid: praxis_prometheus
+      nodeGraph:
+        enabled: true
       tracesToLogsV2:
         datasourceUid: praxis_loki
+        spanStartTimeShift: -2s
+        spanEndTimeShift: 2s
         filterByTraceID: true
         tags:
           - key: service.name
@@ -19,9 +26,29 @@ datasources:
     url: http://loki:3100
     access: proxy
     editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - datasourceUid: praxis_tempo
+          matcherRegex: '"trace_id"\s*:\s*"([0-9a-fA-F]{32})"'
+          name: TraceID
+          url: '$${__value.raw}'
+          urlDisplayLabel: 查看链路 (Tempo)
+        - datasourceUid: praxis_tempo
+          matcherRegex: 'trace_id=([0-9a-fA-F]{32})'
+          name: TraceIDKV
+          url: '$${__value.raw}'
+          urlDisplayLabel: 查看链路 (Tempo)
   - name: Prometheus
     type: prometheus
     uid: praxis_prometheus
     url: http://prometheus:9090
+    isDefault: true
     access: proxy
     editable: false
+    jsonData:
+      exemplarTraceIdDestinations:
+        - datasourceUid: praxis_tempo
+          name: trace_id
+        - datasourceUid: praxis_tempo
+          name: traceID
