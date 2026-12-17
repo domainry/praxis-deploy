@@ -1,8 +1,8 @@
-// Local Docker Compose Grafana Alloy Log Collector (P0.1)
+// Local Docker Compose Grafana Alloy Log Collector (P0.1 + P1 Priority & Per-Service Budget)
 // - Explicit Compose project allowlist (excludes dynamic --log-driver=none Runtime containers & alloy self-logs)
 // - Canonical low-cardinality labels: {service_name, env, source, priority, level}
-// - Priority split: critical (WARN/ERROR/FATAL/PANIC/4xx/5xx) bypasses standard INFO rate-limit budget
-// - Multiline folding + secret redaction before Loki ingestion
+// - Priority split: critical (WARN/ERROR/FATAL/PANIC, status/http_status >= 400) routes to dedicated critical_loki writer
+// - Independent per-service rate budget (by_label_name="service_name") on standard logs only
 
 discovery.docker "praxis_containers" {
   host             = "unix:///var/run/docker.sock"
@@ -92,10 +92,10 @@ discovery.relabel "praxis_docker_logs" {
 loki.source.docker "praxis_local" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.praxis_docker_logs.output
-  forward_to = [loki.process.local_pipeline.receiver]
+  forward_to = [loki.process.classify_and_redact.receiver]
 }
 
-loki.process "local_pipeline" {
+loki.process "classify_and_redact" {
   // 1. Fold multiline stacktraces (Go, Rust, Python) up to 128 lines / 3s
   stage.multiline {
     firstline     = "^(\\{|\\d{4}-\\d{2}-\\d{2}T|\\[?INFO|\\[?WARN|\\[?ERROR|\\[?DEBUG)"
@@ -109,22 +109,21 @@ loki.process "local_pipeline" {
     replace    = "[REDACTED]"
   }
 
-  // 3. Extract level from JSON logs (normalize to uppercase fixed enum)
+  // 3. Extract level from JSON logs
   stage.json {
     expressions = {
-      level       = "level",
-      http_status = "http_status",
+      level = "level",
     }
   }
 
-  // 4. Default priority = standard; upgrade WARN/ERROR/FATAL/PANIC or HTTP >= 400 to critical
+  // 4. Classify priority: critical covers WARN/ERROR/FATAL/PANIC and HTTP 4xx/5xx (both status and http_status)
   stage.static_labels {
     values = {
       priority = "standard",
     }
   }
   stage.match {
-    selector = "{service_name=~\".+\"} |~ \"(?i)(\\\"level\\\"\\\\s*:\\\\s*\\\"(WARN|WARNING|ERROR|FATAL|PANIC)\\\"|level=(warn|error|fatal|panic)|panic:|\\\"http_status\\\"\\\\s*:\\\\s*[45]\\\\d\\\\d)\""
+    selector = "{service_name=~\".+\"} |~ \"(?i)(\\\"level\\\"\\\\s*:\\\\s*\\\"(WARN|WARNING|ERROR|FATAL|PANIC)\\\"|level=(warn|error|fatal|panic)|panic:|\\\"(?:http_)?status\\\"\\\\s*:\\\\s*[45]\\\\d\\\\d|\\\\bstatus=[45]\\\\d\\\\d)\""
     stage.static_labels {
       values = {
         priority = "critical",
@@ -132,27 +131,49 @@ loki.process "local_pipeline" {
     }
   }
 
-  // 5. Rate-limit ONLY standard logs (100 lines/s per stream, burst 200); critical logs bypass rate limits
-  stage.match {
-    selector = "{priority=\"standard\"}"
-    stage.limit {
-      rate  = 100
-      burst = 200
-      drop  = true
-    }
-  }
-
-  // 6. Strict low-cardinality Loki labels
   stage.labels {
     values = {
       level = "",
     }
   }
 
-  forward_to = [loki.write.local_loki.receiver]
+  // Fan out to independent critical and standard pipelines
+  forward_to = [
+    loki.process.critical_only.receiver,
+    loki.process.standard_budgeted.receiver,
+  ]
 }
 
-loki.write "local_loki" {
+loki.process "critical_only" {
+  stage.match {
+    selector = "{priority!=\"critical\"}"
+    action   = "drop"
+  }
+  forward_to = [loki.write.critical_loki.receiver]
+}
+
+loki.process "standard_budgeted" {
+  stage.match {
+    selector = "{priority!=\"standard\"}"
+    action   = "drop"
+  }
+  // Independent per-service rate budget (100 lines/s per service_name, burst 200)
+  stage.limit {
+    rate          = 100
+    burst         = 200
+    drop          = true
+    by_label_name = "service_name"
+  }
+  forward_to = [loki.write.standard_loki.receiver]
+}
+
+loki.write "critical_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+loki.write "standard_loki" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"
   }

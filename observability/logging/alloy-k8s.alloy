@@ -1,10 +1,10 @@
-// Grafana Alloy Kubernetes DaemonSet Log Collector Config (P0.1 Enterprise)
-// - Local-node pod discovery ONLY (filtered by spec.nodeName=NODE_NAME; zero cross-node duplicate reads)
-// - Reads local node CRI files (/var/log/pods/...) directly; does NOT require pods/log K8s API RBAC
+// Grafana Alloy Kubernetes DaemonSet Log Collector Config (P0.1 + P1 Enterprise)
+// - Local-node pod discovery ONLY (spec.nodeName=NODE_NAME; zero cross-node duplicate reads)
+// - Reads local node CRI files (/var/log/pods/...) directly; does NOT require pods/log RBAC
 // - Excludes untrusted runtime workspace pods and Alloy itself
-// - Priority split: critical logs bypass standard INFO rate budget
-// - Trusted tenant binding via deployment env/label (never trusts arbitrary log JSON tenant_id)
-// - Strict low-cardinality Loki stream labels: {service_name, env, source, priority, level}
+// - Priority split: critical logs (WARN/ERROR/FATAL/PANIC, status/http_status >= 400) route to dedicated critical_loki writer
+// - Independent per-service rate budget (by_label_name="service_name") on standard logs only
+// - Trusted tenant binding via PRAXIS_TRUSTED_TENANT_ID (never trusts arbitrary log JSON tenant_id)
 
 discovery.kubernetes "local_node_pods" {
   role = "pod"
@@ -17,21 +17,18 @@ discovery.kubernetes "local_node_pods" {
 discovery.relabel "praxis_pod_files" {
   targets = discovery.kubernetes.local_node_pods.targets
 
-  // Drop untrusted user runtime pods and Alloy itself
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
     regex         = "(praxis-runtime.*|praxis-observability-alloy)"
     action        = "drop"
   }
 
-  // Keep only allowlisted Praxis platform pods
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
     regex         = "praxis-.*"
     action        = "keep"
   }
 
-  // Map local CRI log path: /var/log/pods/<ns>_<pod>_<uid>/<container>/*.log
   rule {
     source_labels = [
       "__meta_kubernetes_namespace",
@@ -65,67 +62,85 @@ local.file_match "praxis_cri_logs" {
 
 loki.source.file "praxis_containers" {
   targets    = local.file_match.praxis_cri_logs.targets
-  forward_to = [loki.process.praxis_pipeline.receiver]
+  forward_to = [loki.process.classify_and_redact.receiver]
 }
 
-loki.process "praxis_pipeline" {
-  // 1. Parse CRI log envelope before multiline/JSON stages
+loki.process "classify_and_redact" {
   stage.cri {}
 
-  // 2. Fold multiline stacktraces (Go goroutines, Rust backtraces, Python Tracebacks)
   stage.multiline {
     firstline     = "^(\\{|\\d{4}-\\d{2}-\\d{2}T|\\[?INFO|\\[?WARN|\\[?ERROR|\\[?DEBUG)"
     max_wait_time = "3s"
     max_lines     = 128
   }
 
-  // 3. Redact sensitive tokens, cookies, DSNs, API keys, and signed URLs BEFORE storage
   stage.replace {
     expression = "(?i)(Bearer\\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\\s\"']+|Cookie:\\s*[^\\s\"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+|(?:password|secret|token)=[^\\s&\"']+)"
     replace    = "[REDACTED]"
   }
 
-  // 4. Parse structured JSON level (never trust raw log JSON tenant_id for X-Scope-OrgID)
   stage.json {
     expressions = {
       level = "level",
     }
   }
 
-  // 5. Priority classification: critical bypasses standard INFO rate budget
   stage.static_labels {
     values = {
       priority = "standard",
     }
   }
   stage.match {
-    selector = "{service_name=~\".+\"} |~ \"(?i)(\\\"level\\\"\\\\s*:\\\\s*\\\"(WARN|WARNING|ERROR|FATAL|PANIC)\\\"|level=(warn|error|fatal|panic)|panic:|\\\"http_status\\\"\\\\s*:\\\\s*[45]\\\\d\\\\d)\""
+    selector = "{service_name=~\".+\"} |~ \"(?i)(\\\"level\\\"\\\\s*:\\\\s*\\\"(WARN|WARNING|ERROR|FATAL|PANIC)\\\"|level=(warn|error|fatal|panic)|panic:|\\\"(?:http_)?status\\\"\\\\s*:\\\\s*[45]\\\\d\\\\d|\\\\bstatus=[45]\\\\d\\\\d)\""
     stage.static_labels {
       values = {
         priority = "critical",
       }
     }
   }
-  stage.match {
-    selector = "{priority=\"standard\"}"
-    stage.limit {
-      rate  = 100
-      burst = 200
-      drop  = true
-    }
-  }
 
-  // 6. Strict low-cardinality Loki index labels only
   stage.labels {
     values = {
       level = "",
     }
   }
 
-  forward_to = [loki.write.multitenant_loki.receiver]
+  forward_to = [
+    loki.process.critical_only.receiver,
+    loki.process.standard_budgeted.receiver,
+  ]
 }
 
-loki.write "multitenant_loki" {
+loki.process "critical_only" {
+  stage.match {
+    selector = "{priority!=\"critical\"}"
+    action   = "drop"
+  }
+  forward_to = [loki.write.critical_loki.receiver]
+}
+
+loki.process "standard_budgeted" {
+  stage.match {
+    selector = "{priority!=\"standard\"}"
+    action   = "drop"
+  }
+  stage.limit {
+    rate          = 100
+    burst         = 200
+    drop          = true
+    by_label_name = "service_name"
+  }
+  forward_to = [loki.write.standard_loki.receiver]
+}
+
+loki.write "critical_loki" {
+  endpoint {
+    url       = env("LOKI_PUSH_URL")
+    tenant_id = env("PRAXIS_TRUSTED_TENANT_ID")
+  }
+}
+
+loki.write "standard_loki" {
   endpoint {
     url       = env("LOKI_PUSH_URL")
     tenant_id = env("PRAXIS_TRUSTED_TENANT_ID")

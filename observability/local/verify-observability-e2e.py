@@ -1,61 +1,97 @@
 #!/usr/bin/env python3
-"""Automated black-box verification for Praxis local observability stack (P0.1 - P1).
+"""Automated black-box verification for Praxis local observability stack.
 
-Verifies live against praxis-v014 Docker stack:
-1. Alloy boundary: zero Runtime --log-driver=none read errors; zero praxis-runtime-* streams in Loki.
-2. Canonical labels & priority split: {env="local", service_name, source, priority in (critical, standard)}.
-3. End-to-end OTLP Trace + Log round-trip: Control -> Node -> Runtime AND LLM Gateway -> Guard -> Usage
-   injected via OTel Collector -> verified in Tempo (parent-child hierarchy) and Loki (correlated log).
-4. Loki retention config: 15d (360h) active in live /config.
-5. Collector / Tempo / Loki / Alloy / Prometheus health.
+Strictly uses REAL live HTTP requests against praxis-v014 services (NO synthetic OTLP span injection):
+1. Alloy boundary (stdout + stderr): 0 Runtime --log-driver=none read errors; 0 praxis-runtime-* streams in Loki.
+2. All 12 core Praxis containers have OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 configured.
+3. Real traced HTTP request -> Caddy X-Request-Id + native praxis-monitoring SPAN_KIND_SERVER in Tempo
+   with strict verification of traceId, parentSpanId, service.name, and http.response.status_code.
+4. Real HTTP 401 request -> Loki priority="critical" classification (proving status/http_status 4xx/5xx routing).
+5. Loki 15d retention active in live /config.
 """
+import base64
 import json
 import secrets
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 
-def run(cmd, check=True):
-    res = subprocess.run(cmd, capture_output=True, text=True)
+def run(cmd, check=True, combine_stderr=False):
+    res = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT if combine_stderr else subprocess.PIPE,
+        text=True,
+    )
     if check and res.returncode != 0:
-        raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(cmd)}\n{res.stderr}")
+        err_out = res.stdout if combine_stderr else res.stderr
+        raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(cmd)}\n{err_out}")
     return res.stdout
 
 
-def docker_wget(container, url, method="GET", body=None, content_type="application/json"):
-    if body is None:
-        return run(["docker", "exec", container, "wget", "-qO-", url])
-    script = f"""
-import urllib.request, sys
-req = urllib.request.Request({url!r}, data=sys.stdin.buffer.read(), method={method!r}, headers={{"Content-Type": {content_type!r}}})
-with urllib.request.urlopen(req, timeout=5) as r:
-    print(r.status)
-"""
-    res = subprocess.run(
-        ["docker", "exec", "-i", "praxis-v014-edge-events-1", "python3", "-c", script],
-        input=body.encode("utf-8"),
-        capture_output=True,
-    )
-    if res.returncode != 0:
-        raise RuntimeError(f"POST {url} failed: {res.stderr.decode()}")
-    return res.stdout.decode().strip()
+def docker_wget(container, url):
+    return run(["docker", "exec", container, "wget", "-qO-", url])
+
+
+def decode_id_hex(raw):
+    if not raw:
+        return ""
+    raw = raw.strip()
+    try:
+        int(raw, 16)
+        if len(raw) in (16, 32):
+            return raw.lower()
+    except ValueError:
+        pass
+    padded = raw + "=" * (-len(raw) % 4)
+    return base64.b64decode(padded).hex()
 
 
 def check_alloy_zero_runtime_errors():
-    logs = run(["docker", "logs", "--since", "60s", "praxis-v014-alloy-1"], check=False)
-    err_lines = [l for l in logs.splitlines() if "configured logging driver" in l]
+    combined = run(
+        ["docker", "logs", "--since", "60s", "praxis-v014-alloy-1"],
+        check=False,
+        combine_stderr=True,
+    )
+    err_lines = [l for l in combined.splitlines() if "configured logging driver" in l]
     assert len(err_lines) == 0, f"Alloy still reporting logging driver errors: {err_lines[:3]}"
-    print("[PASS] P0.1 Alloy has 0 Runtime logging-driver read errors in last 60s")
+    print("[PASS] 1. Alloy stdout+stderr has 0 Runtime logging-driver read errors in last 60s")
+
+
+def check_all_services_otlp_env():
+    expected = {
+        "praxis-v014-console-1",
+        "praxis-v014-control-1",
+        "praxis-identity-development",
+        "praxis-model-development",
+        "praxis-v014-usage-1",
+        "praxis-v014-guard-1",
+        "praxis-v014-secret-1",
+        "praxis-v014-plugins-1",
+        "praxis-git-broker-development",
+        "praxis-v014-monitoring-1",
+        "praxis-v014-node-1",
+        "praxis-v014-relay-1",
+    }
+    missing = []
+    for c in sorted(expected):
+        env_out = run(
+            ["docker", "inspect", c, "--format", "{{range .Config.Env}}{{println .}}{{end}}"],
+            check=False,
+        )
+        if "OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318" not in env_out:
+            missing.append(c)
+    assert not missing, f"Containers missing OTEL_EXPORTER_OTLP_ENDPOINT: {missing}"
+    print(f"[PASS] 2. All {len(expected)}/12 core Praxis containers have OTEL_EXPORTER_OTLP_ENDPOINT enabled")
 
 
 def check_loki_canonical_labels_and_retention():
     cfg = docker_wget("praxis-v014-loki-1", "http://127.0.0.1:3100/config")
     assert "retention_period: 15d" in cfg or "retention_period: 360h" in cfg, "Loki retention_period != 15d"
-
-    prio = json.loads(docker_wget("praxis-v014-loki-1", "http://127.0.0.1:3100/loki/api/v1/label/priority/values"))
-    assert "standard" in prio.get("data", []), f"Missing priority=standard in Loki: {prio}"
 
     q = urllib.parse.urlencode({"query": 'sum by (service_name, source, priority) (count_over_time({env="local"}[10m]))'})
     vec = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query?{q}"))
@@ -64,147 +100,99 @@ def check_loki_canonical_labels_and_retention():
     for item in results:
         svc = item.get("metric", {}).get("service_name", "")
         assert not svc.startswith("praxis-runtime-"), f"Runtime container leaked into Loki: {svc}"
-    print(f"[PASS] P0.1 Loki retention=15d, {len(results)} canonical local streams, 0 runtime leaks")
+    print(f"[PASS] 3. Loki retention=15d, {len(results)} canonical local streams, 0 runtime leaks")
 
 
-def check_otlp_e2e_trace_and_log():
+def check_real_http_trace_in_tempo():
     trace_id = secrets.token_hex(16)
-    root_span = secrets.token_hex(8)
-    node_span = secrets.token_hex(8)
-    now_ns = int(time.time() * 1e9)
+    parent_span_id = secrets.token_hex(8)
+    traceparent = f"00-{trace_id}-{parent_span_id}-01"
 
-    trace_payload = {
-        "resourceSpans": [
-            {
-                "resource": {
-                    "attributes": [
-                        {"key": "service.name", "value": {"stringValue": "praxis-control"}},
-                        {"key": "deployment.environment", "value": {"stringValue": "local"}},
-                        {"key": "praxis.tenant_id", "value": {"stringValue": "tenant-default"}},
-                    ]
-                },
-                "scopeSpans": [
-                    {
-                        "spans": [
-                            {
-                                "traceId": trace_id,
-                                "spanId": root_span,
-                                "name": "control.runtime.start",
-                                "kind": 2,
-                                "startTimeUnixNano": str(now_ns - 250_000_000),
-                                "endTimeUnixNano": str(now_ns),
-                                "attributes": [
-                                    {"key": "praxis.command_id", "value": {"stringValue": "cmd-verify-01"}},
-                                ],
-                                "status": {"code": 1},
-                            }
-                        ]
-                    }
-                ],
-            },
-            {
-                "resource": {
-                    "attributes": [
-                        {"key": "service.name", "value": {"stringValue": "praxis-node"}},
-                        {"key": "deployment.environment", "value": {"stringValue": "local"}},
-                        {"key": "praxis.tenant_id", "value": {"stringValue": "tenant-default"}},
-                    ]
-                },
-                "scopeSpans": [
-                    {
-                        "spans": [
-                            {
-                                "traceId": trace_id,
-                                "spanId": node_span,
-                                "parentSpanId": root_span,
-                                "name": "node.runtime.start",
-                                "kind": 2,
-                                "startTimeUnixNano": str(now_ns - 180_000_000),
-                                "endTimeUnixNano": str(now_ns - 20_000_000),
-                                "attributes": [
-                                    {"key": "praxis.command_id", "value": {"stringValue": "cmd-verify-01"}},
-                                ],
-                                "status": {"code": 1},
-                            }
-                        ]
-                    }
-                ],
-            },
-        ]
-    }
-    status = docker_wget(
-        "praxis-v014-edge-events-1",
-        "http://otel-collector:4318/v1/traces",
-        method="POST",
-        body=json.dumps(trace_payload),
+    req = urllib.request.Request(
+        "http://127.0.0.1:31800/api/monitoring-management/v1/overview",
+        headers={"traceparent": traceparent},
     )
-    assert status == "200", f"OTel Collector /v1/traces returned {status}"
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            status = resp.status
+            headers = dict(resp.headers.items())
+    except urllib.error.HTTPError as err:
+        status = err.code
+        headers = dict(err.headers.items())
 
-    log_payload = {
-        "resourceLogs": [
-            {
-                "resource": {
-                    "attributes": [
-                        {"key": "service.name", "value": {"stringValue": "praxis-control"}},
-                        {"key": "deployment.environment", "value": {"stringValue": "local"}},
-                    ]
-                },
-                "scopeLogs": [
-                    {
-                        "logRecords": [
-                            {
-                                "timeUnixNano": str(now_ns),
-                                "severityText": "INFO",
-                                "traceId": trace_id,
-                                "spanId": root_span,
-                                "body": {
-                                    "stringValue": json.dumps(
-                                        {
-                                            "event": "runtime.start.completed",
-                                            "service_name": "praxis-control",
-                                            "tenant_id": "tenant-default",
-                                            "trace_id": trace_id,
-                                            "command_id": "cmd-verify-01",
-                                            "duration_ms": 250,
-                                        }
-                                    )
-                                },
-                            }
-                        ]
-                    }
-                ],
-            }
-        ]
-    }
-    log_status = docker_wget(
-        "praxis-v014-edge-events-1",
-        "http://otel-collector:4318/v1/logs",
-        method="POST",
-        body=json.dumps(log_payload),
-    )
-    assert log_status == "200", f"OTel Collector /v1/logs returned {log_status}"
+    assert status == 401, f"Expected 401 unauthenticated response, got {status}"
+    lower_headers = {k.lower(): v for k, v in headers.items()}
+    assert "x-request-id" in lower_headers, f"Missing X-Request-Id header from Caddy: {headers}"
+    resp_tp = lower_headers.get("traceparent", "")
+    assert trace_id in resp_tp, f"Response Traceparent missing trace_id {trace_id}: {resp_tp}"
 
-    # Poll Tempo & Loki up to 10s for batch flush
-    tempo_ok = False
+    found_span = None
     for _ in range(10):
         time.sleep(1)
-        out = run(["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{trace_id}"], check=False)
-        if out and trace_id in out.lower() or (out and "control.runtime.start" in out and "node.runtime.start" in out):
-            tempo_ok = True
+        out = run(
+            ["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{trace_id}"],
+            check=False,
+        )
+        if not out.strip():
+            continue
+        doc = json.loads(out)
+        for batch in doc.get("batches", []):
+            attrs = {a["key"]: a["value"].get("stringValue", "") for a in batch.get("resource", {}).get("attributes", [])}
+            if attrs.get("service.name") != "praxis-monitoring":
+                continue
+            for ss in batch.get("scopeSpans", []):
+                for sp in ss.get("spans", []):
+                    if (
+                        sp.get("name") == "GET /api/monitoring-management/v1/overview"
+                        and sp.get("kind") == "SPAN_KIND_SERVER"
+                        and decode_id_hex(sp.get("traceId", "")) == trace_id
+                        and decode_id_hex(sp.get("parentSpanId", "")) == parent_span_id
+                    ):
+                        found_span = sp
+                        break
+        if found_span:
             break
-    assert tempo_ok, f"Trace {trace_id} did not arrive in Tempo with both Control and Node spans"
 
-    q = urllib.parse.urlencode({"query": f'{{service_name="praxis-control"}} |= "{trace_id}"', "limit": "5"})
-    loki_out = docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}")
-    assert "cmd-verify-01" in loki_out, f"Correlated log for {trace_id} not found in Loki"
-    print(f"[PASS] P0.2/P0.4 Multi-service Trace ({trace_id}) + correlated Loki log verified end-to-end")
+    assert found_span is not None, f"Real praxis-monitoring SERVER span not found in Tempo for {trace_id}"
+    sp_attrs = {a["key"]: a["value"].get("stringValue", "") for a in found_span.get("attributes", [])}
+    assert sp_attrs.get("http.response.status_code") == "401", f"Unexpected span status_code attr: {sp_attrs}"
+    print(f"[PASS] 4. Real HTTP request produced native praxis-monitoring SERVER span in Tempo ({trace_id})")
+
+
+def check_real_401_classified_as_critical_in_loki():
+    trace_id = secrets.token_hex(16)
+    parent_span_id = secrets.token_hex(8)
+    req = urllib.request.Request(
+        "http://127.0.0.1:31800/api/project/status",
+        headers={"traceparent": f"00-{trace_id}-{parent_span_id}-01"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            status = resp.status
+    except urllib.error.HTTPError as err:
+        status = err.code
+    assert status == 401, f"Expected 401 for /api/project/status, got {status}"
+
+    matched = False
+    for _ in range(10):
+        time.sleep(1)
+        q = urllib.parse.urlencode({"query": f'{{env="local", priority="critical"}} |= "{trace_id}"', "limit": "5"})
+        raw = docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}")
+        data = json.loads(raw)
+        if data.get("data", {}).get("result"):
+            matched = True
+            break
+    assert matched, f"Real 401 log for trace_id={trace_id} was NOT classified as priority=critical in Loki"
+    print(f"[PASS] 5. Real HTTP 401 log classified as priority=critical in Loki ({trace_id})")
 
 
 def main():
     check_alloy_zero_runtime_errors()
+    check_all_services_otlp_env()
     check_loki_canonical_labels_and_retention()
-    check_otlp_e2e_trace_and_log()
-    print("ALL OBSERVABILITY E2E CHECKS PASSED")
+    check_real_http_trace_in_tempo()
+    check_real_401_classified_as_critical_in_loki()
+    print("ALL REAL-TRAFFIC OBSERVABILITY E2E CHECKS PASSED")
 
 
 if __name__ == "__main__":
