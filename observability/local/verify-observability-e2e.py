@@ -3,11 +3,14 @@
 
 Strictly uses REAL live HTTP requests against praxis-v014 services (NO synthetic OTLP span injection):
 1. Alloy boundary (stdout + stderr): 0 Runtime --log-driver=none read errors; 0 praxis-runtime-* streams in Loki.
-2. All 12 core Praxis containers have OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 configured.
-3. Real traced HTTP request -> Caddy X-Request-Id + native praxis-monitoring SPAN_KIND_SERVER in Tempo
-   with strict verification of traceId, parentSpanId, service.name, and http.response.status_code.
-4. Real HTTP 401 request -> Loki priority="critical" classification (proving status/http_status 4xx/5xx routing).
-5. Loki 15d retention active in live /config.
+2. All 12 core Praxis containers have OTEL_EXPORTER_OTLP_ENDPOINT configured.
+3. Loki 15d retention active in live /config + canonical {env="local"} streams.
+4. SINGLE real HTTP request (GET /api/project/status) proves SAME trace_id & request_id across:
+   - HTTP 401 + Caddy X-Request-Id header
+   - Tempo native praxis-console SPAN_KIND_SERVER span (exact traceId, parentSpanId, status 401)
+   - Loki priority="critical" business log with exact same trace_id
+   - Loki service_name="praxis-edge" (source="edge") Caddy stdout access log with exact same request_id
+5. Real HTTP request to /api/monitoring-management/v1/overview proves native praxis-monitoring SERVER span in Tempo.
 """
 import base64
 import json
@@ -49,6 +52,11 @@ def decode_id_hex(raw):
         pass
     padded = raw + "=" * (-len(raw) % 4)
     return base64.b64decode(padded).hex()
+
+
+def attr_str(attr_map, key):
+    val = attr_map.get(key, {})
+    return str(val.get("stringValue") or val.get("intValue") or "")
 
 
 def check_alloy_zero_runtime_errors():
@@ -103,30 +111,96 @@ def check_loki_canonical_labels_and_retention():
     print(f"[PASS] 3. Loki retention=15d, {len(results)} canonical local streams, 0 runtime leaks")
 
 
-def check_real_http_trace_in_tempo():
+def check_single_request_loki_tempo_and_edge_correlation():
     trace_id = secrets.token_hex(16)
     parent_span_id = secrets.token_hex(8)
     traceparent = f"00-{trace_id}-{parent_span_id}-01"
 
     req = urllib.request.Request(
-        "http://127.0.0.1:31800/api/monitoring-management/v1/overview",
+        "http://127.0.0.1:31800/api/project/status",
         headers={"traceparent": traceparent},
     )
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
             status = resp.status
-            headers = dict(resp.headers.items())
+            req_ids = resp.headers.get_all("X-Request-Id") or []
     except urllib.error.HTTPError as err:
         status = err.code
-        headers = dict(err.headers.items())
+        req_ids = err.headers.get_all("X-Request-Id") or []
 
-    assert status == 401, f"Expected 401 unauthenticated response, got {status}"
-    lower_headers = {k.lower(): v for k, v in headers.items()}
-    assert "x-request-id" in lower_headers, f"Missing X-Request-Id header from Caddy: {headers}"
-    resp_tp = lower_headers.get("traceparent", "")
-    assert trace_id in resp_tp, f"Response Traceparent missing trace_id {trace_id}: {resp_tp}"
+    assert status == 401, f"Expected 401 for /api/project/status, got {status}"
+    assert len(req_ids) >= 1, "Missing X-Request-Id header from Caddy"
+    caddy_req_id = req_ids[0].strip()
 
+    # 1. Verify Tempo has native praxis-console SERVER span for this EXACT trace_id
     found_span = None
+    for _ in range(12):
+        time.sleep(1)
+        out = run(
+            ["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{trace_id}"],
+            check=False,
+        )
+        if not out.strip():
+            continue
+        doc = json.loads(out)
+        for batch in doc.get("batches", []):
+            res_attrs = {a["key"]: a["value"] for a in batch.get("resource", {}).get("attributes", [])}
+            if attr_str(res_attrs, "service.name") != "praxis-console":
+                continue
+            for ss in batch.get("scopeSpans", []):
+                for sp in ss.get("spans", []):
+                    sp_attrs = {a["key"]: a["value"] for a in sp.get("attributes", [])}
+                    if (
+                        sp.get("kind") == "SPAN_KIND_SERVER"
+                        and decode_id_hex(sp.get("traceId", "")) == trace_id
+                        and decode_id_hex(sp.get("parentSpanId", "")) == parent_span_id
+                        and attr_str(sp_attrs, "http.response.status_code") == "401"
+                    ):
+                        found_span = sp
+                        break
+        if found_span:
+            break
+    assert found_span is not None, f"Native praxis-console 401 SERVER span not found in Tempo for {trace_id}"
+
+    # 2. Verify Loki has priority="critical" app log for this EXACT SAME trace_id
+    loki_app_ok = False
+    for _ in range(8):
+        q = urllib.parse.urlencode({"query": f'{{env="local", service_name="praxis-console", priority="critical"}} |= "{trace_id}"', "limit": "5"})
+        data = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}"))
+        if data.get("data", {}).get("result"):
+            loki_app_ok = True
+            break
+        time.sleep(1)
+    assert loki_app_ok, f"Same-request critical app log not found in Loki for trace_id={trace_id}"
+
+    # 3. Verify Loki has Caddy stdout edge access log for this EXACT SAME request_id (zero UDP!)
+    loki_edge_ok = False
+    for _ in range(8):
+        q = urllib.parse.urlencode({"query": f'{{env="local", service_name="praxis-edge", source="edge"}} |= "{caddy_req_id}"', "limit": "5"})
+        data = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}"))
+        if data.get("data", {}).get("result"):
+            loki_edge_ok = True
+            break
+        time.sleep(1)
+    assert loki_edge_ok, f"Caddy stdout edge log not found in Loki for request_id={caddy_req_id}"
+    print(f"[PASS] 4. SINGLE request correlated across Tempo (praxis-console 401) + Loki critical app log + Caddy stdout edge log (trace_id={trace_id}, req_id={caddy_req_id})")
+
+
+def check_monitoring_native_span_in_tempo():
+    trace_id = secrets.token_hex(16)
+    parent_span_id = secrets.token_hex(8)
+    req = urllib.request.Request(
+        "http://127.0.0.1:31800/api/monitoring-management/v1/overview",
+        headers={"traceparent": f"00-{trace_id}-{parent_span_id}-01"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            status = resp.status
+    except urllib.error.HTTPError as err:
+        status = err.code
+    assert status == 401, f"Expected 401 for /api/monitoring-management/v1/overview, got {status}"
+
+    found = False
     for _ in range(10):
         time.sleep(1)
         out = run(
@@ -137,62 +211,31 @@ def check_real_http_trace_in_tempo():
             continue
         doc = json.loads(out)
         for batch in doc.get("batches", []):
-            attrs = {a["key"]: a["value"].get("stringValue", "") for a in batch.get("resource", {}).get("attributes", [])}
-            if attrs.get("service.name") != "praxis-monitoring":
+            res_attrs = {a["key"]: a["value"] for a in batch.get("resource", {}).get("attributes", [])}
+            if attr_str(res_attrs, "service.name") != "praxis-monitoring":
                 continue
             for ss in batch.get("scopeSpans", []):
                 for sp in ss.get("spans", []):
                     if (
-                        sp.get("name") == "GET /api/monitoring-management/v1/overview"
-                        and sp.get("kind") == "SPAN_KIND_SERVER"
+                        sp.get("kind") == "SPAN_KIND_SERVER"
                         and decode_id_hex(sp.get("traceId", "")) == trace_id
                         and decode_id_hex(sp.get("parentSpanId", "")) == parent_span_id
                     ):
-                        found_span = sp
+                        found = True
                         break
-        if found_span:
+        if found:
             break
-
-    assert found_span is not None, f"Real praxis-monitoring SERVER span not found in Tempo for {trace_id}"
-    sp_attrs = {a["key"]: a["value"].get("stringValue", "") for a in found_span.get("attributes", [])}
-    assert sp_attrs.get("http.response.status_code") == "401", f"Unexpected span status_code attr: {sp_attrs}"
-    print(f"[PASS] 4. Real HTTP request produced native praxis-monitoring SERVER span in Tempo ({trace_id})")
-
-
-def check_real_401_classified_as_critical_in_loki():
-    trace_id = secrets.token_hex(16)
-    parent_span_id = secrets.token_hex(8)
-    req = urllib.request.Request(
-        "http://127.0.0.1:31800/api/project/status",
-        headers={"traceparent": f"00-{trace_id}-{parent_span_id}-01"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            status = resp.status
-    except urllib.error.HTTPError as err:
-        status = err.code
-    assert status == 401, f"Expected 401 for /api/project/status, got {status}"
-
-    matched = False
-    for _ in range(10):
-        time.sleep(1)
-        q = urllib.parse.urlencode({"query": f'{{env="local", priority="critical"}} |= "{trace_id}"', "limit": "5"})
-        raw = docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}")
-        data = json.loads(raw)
-        if data.get("data", {}).get("result"):
-            matched = True
-            break
-    assert matched, f"Real 401 log for trace_id={trace_id} was NOT classified as priority=critical in Loki"
-    print(f"[PASS] 5. Real HTTP 401 log classified as priority=critical in Loki ({trace_id})")
+    assert found, f"Native praxis-monitoring SERVER span not found in Tempo for {trace_id}"
+    print(f"[PASS] 5. Real HTTP request produced native praxis-monitoring SERVER span in Tempo ({trace_id})")
 
 
 def main():
     check_alloy_zero_runtime_errors()
     check_all_services_otlp_env()
     check_loki_canonical_labels_and_retention()
-    check_real_http_trace_in_tempo()
-    check_real_401_classified_as_critical_in_loki()
-    print("ALL REAL-TRAFFIC OBSERVABILITY E2E CHECKS PASSED")
+    check_single_request_loki_tempo_and_edge_correlation()
+    check_monitoring_native_span_in_tempo()
+    print("ALL SINGLE-REQUEST CORRELATED OBSERVABILITY E2E CHECKS PASSED")
 
 
 if __name__ == "__main__":

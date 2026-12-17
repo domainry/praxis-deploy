@@ -26,6 +26,9 @@ exporters:
       otlp:
         tls:
           insecure: false
+          ca_file: /etc/otelcol/certs/ca.crt
+          cert_file: /etc/otelcol/certs/tls.crt
+          key_file: /etc/otelcol/certs/tls.key
     resolver:
       dns:
         hostname: otel-collector-sampling.praxis-monitoring.svc.cluster.local

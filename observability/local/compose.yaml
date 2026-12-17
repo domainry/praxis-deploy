@@ -4,7 +4,10 @@ x-local-ready: &local-ready
   start_period: 20s
   retries: 4
 x-local-otel: &local-otel
+  OTEL_TRACES_EXPORTER: otlp-http
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+  OTEL_EXPORTER_OTLP_INSECURE: "true"
   PRAXIS_ENV: local
   PRAXIS_VERSION: "0.1.4"
 services:

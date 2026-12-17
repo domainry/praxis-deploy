@@ -35,7 +35,7 @@
   log_append @obsApi request_method {http.request.method}
   log_append @obsApi request_id {http.request.uuid}
   log {
-    output net udp/edge-events:9200
+    output stdout
     format filter {
       wrap json
       fields {
