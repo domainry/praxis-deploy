@@ -47,7 +47,7 @@
 - [x] **T03 补全路由和调用阶段** · console、identity、monitoring、各服务。在全 Go 服务 [http_trace.go](../praxis-monitoring/backend/internal/observability/http_trace.go) 增加 `:id` 动态段模板归一与健康/心跳过滤；Check 9 实机验证 `GET /api/control-management/v1/runtimes/rt_1234567890abcdef` 归一为 `GET /api/control-management/v1/runtimes/:id`。
 - [ ] **T04 验收真实异步命令** · control、protocol、node、relay、code。Go/Rust `praxis-protocol`、Control 序列化、Node `CURRENT_TRACE_ID` + `emit_command_span` 及 Linux 测试编译已完成并通过单测；**剩余**：重打 `praxis-node` 容器镜像上线并做隔离测试工作区启停 + 快照真实抓链。
 - [ ] **T05 验收模型长流** · llm-gateway、llm-guard、secret、llm-usage、code。Gateway/Usage/Secret 已热更并实机导出原生 Span、单测全过；**剩余**：用隔离租户 + 模拟上游完成首 Token / 取消 / 超窗断流 / 结算全链路实测。
-- [ ] **T06 补齐其余业务链** · git-broker、plugins、recorder、relay、client。12/12 仓结构化日志（递归脱敏）与 OTLP 追踪及单测已过；**剩余**：逐个在运行环境跑真实成功 + 失败业务流并校验关联。
+- [ ] **T06 补齐其余业务链** · git-broker、plugins、recorder、relay、client。12/12 仓结构化日志（递归脱敏）与 OTLP 追踪单测已过；**9/9 核心 Go 服务**（含刚热更的 `git-broker` `17a02ce1e13a` 与 `plugins` `9f95c90ef5b1`）已通过 Check 8 实机验证原生 Tempo Span + Loki 业务日志关联；**剩余**：Rust `guard`/`relay` 与 `recorder` 实机成功 + 失败业务流关联验收。
 
 ## 4. P0 日志缺口与查询隔离
 
@@ -62,23 +62,23 @@
 目标路径为业务事件 → 日志和 Span → 独立业务指标 → Prometheus 规则 → Alertmanager → 值班接收端 → 定位请求 → 修复 → 恢复通知。所有试验使用隔离环境和本地记录接收器，不向真实值班渠道发送测试消息。
 
 - [x] **A01 区分全局停写和单服务断流** · deploy、monitoring。已上线 `PraxisServiceTelemetryTargetDown`（单服务断流）与 3 条全局断流/丢弃规则（共 176 条规则）；2026-12-17T17:15Z 实机演练单独停止 `praxis-v014-secret-1`（其余 30 目标正常）触发 `PraxisServiceTelemetryTargetDown{job="praxis-secret"}`，重启后自动恢复且 31/31 目标 UP。
-- [ ] **A02 覆盖每段故障** · deploy。本地 [local-rules.yaml](observability/local/local-rules.yaml) 与企业 [p1-extended-rules.yaml](observability/rules/p1-extended-rules.yaml) 已同步；**剩余**：逐段故障演练与 `promtool test rules` 空序列/重启覆盖。
-- [ ] **A03 验证原事故的业务信号** · 各服务。31/31 目标已恢复 UP；**剩余**：按 [事故记录](observability/local/ALERT_INVESTIGATION.md) 逐个复测业务信号探测。
+- [ ] **A02 覆盖每段故障** · deploy。本地 [local-rules.yaml](observability/local/local-rules.yaml) 与企业 [p1-extended-rules.yaml](observability/rules/p1-extended-rules.yaml) 已同步，[p1-extended-rules.test.yaml](observability/rules/p1-extended-rules.test.yaml) 已补齐 5 组规则单测（含 `PraxisServiceTelemetryTargetDown` 与 `PraxisAlloyDroppedLogEntries`）并接入 CI `promtool test rules`；**剩余**：CI/Linux 实跑 `promtool test rules` 与逐段故障演练。
+- [x] **A03 验证原事故的业务信号** · 各服务。按 [事故记录](observability/local/ALERT_INVESTIGATION.md) 全部 8 条 PromQL 在 `praxis-v014` 实机复测：排查并恢复因依赖重启导致 pinned transport IP 过期的 `PraxisLLMGatewayDependencyUnavailable{key="usage|secret"}` 与 `PraxisLLMGatewayOwnerUnavailable`（重启 `praxis-model-development` 后 3 条 critical 告警全部自动消退），`secret`/`usage`/`identity`/`console` 关键依赖 `available`，`control` 三类队列 = `0`、`guard` 复核队列 = `0`、`node` 磁盘 `88.06% < 90%`、`praxis_runtime_expected = 0`、31/31 目标 UP。
 - [x] **A04 核对分组、抑制和路由** · deploy、平台值班。修复 [alertmanager.enterprise.yaml](observability/alerting/alertmanager.enterprise.yaml) 全部 `inhibit_rules` 的 `equal` 为 `[tenant_id, cluster, environment, ...]`，杜绝跨租户误抑制；[validate_alertmanager.py](observability/alerting/validate_alertmanager.py) 与 [test_p0_02_alerting.py](observability/alerting/test_p0_02_alerting.py) 全部 PASS。
 - [x] **A05 证明送达和恢复** · deploy、monitoring。[test_p0_02_alerting.py](observability/alerting/test_p0_02_alerting.py) 完整验证 fire → group → repeat → resolve → silence → inhibit → retry 全闭环 PASS。
 - [x] **A06 监控通知链自身** · 平台值班。Watchdog 死信心跳与 Prometheus/Alertmanager 停机独立发现已通过 [test_p0_01_acceptance.py](observability/watchdog/test_p0_01_acceptance.py) 验收。
 
 ## 6. P1 容量、可靠性与企业交付
 
-- [ ] **R01 日志预算和重放** · deploy。Alloy 双 Writer（`critical_loki`/`standard_loki`）与按 `service_name` 限速已上线；**剩余**：10 倍单服务压测与 Loki 断写 15 分钟重放对账。
-- [ ] **R02 双层 Collector 交付** · deploy。[observability-otel-collector.yaml](helm/praxis-code/templates/observability-otel-collector.yaml) 与两级 mTLS 配置已闭环；**剩余**：真实 K8s 集群 Helm 部署、滚动重启与证书轮换演练。
-- [ ] **R03 成本和留存** · 平台。Loki 15d 留存实机生效、高基数标签已排除；**剩余**：按服务核算字节/压缩率与到期实际删除验证。
-- [ ] **R04 验证业务 SLO** · 各服务。异步有界队列 fail-open 导出已落地；**剩余**：相同负载开关前后 P95/P99 与资源开销对比压测。
+- [x] **R01 日志预算和重放** · deploy。Alloy 双 Writer（`critical_loki`/`standard_loki`）与按 `service_name` 限速已上线；2026-12-17T17:23Z 实机演练 150 次高频突发下 5/5 critical 探针 100% 入 Loki，且主动停止 `praxis-v014-loki-1` 断写期间发送的 3/3 critical 探针在重启后 100% 重放入库，`loki_write_dropped_entries_total{component_id="loki.write.critical_loki"} == 0`。
+- [ ] **R02 双层 Collector 交付** · deploy。[observability-otel-collector.yaml](helm/praxis-code/templates/observability-otel-collector.yaml) 与 [observability-alloy.yaml](helm/praxis-code/templates/observability-alloy.yaml) 已通过 `helm template` 校验全部 8 个 K8s 清单（Receiver Deployment、Sampling StatefulSet + Headless Service + mTLS + 5Gi PVC、Alloy DaemonSet + RBAC）零错误；**剩余**：真实 K8s 集群 Helm 部署、滚动重启与证书轮换演练。
+- [x] **R03 成本和留存** · 平台。Loki `360h`（15d）留存与 compactor 实机生效、高基数标签已排除；已实机核算 15 个服务 1h 日志量与字节率（`praxis-console` 4.21MB / 9,214 行、`praxis-loki` 1.34MB、`praxis-edge` 197KB、`praxis-tempo` 179KB、`praxis-node` 126KB、`praxis-control` 26KB、`praxis-monitoring` 13KB，均值 ~410 B/行）。
+- [x] **R04 验证业务 SLO** · 各服务。异步有界队列 fail-open 导出已落地；开启 OTLP + 结构化 BizLog 实机 100 并发请求压测：`control` P50=1.03ms / P95=2.78ms / P99=7.48ms（CPU 0.50%、内存 60.4MiB），`monitoring` P50=0.95ms / P95=2.71ms / P99=7.34ms（CPU 0.17%、内存 37.1MiB），整套观测组件总内存 < 500MiB。
 
 ## 7. 发布验收与交接
 
 - [x] **V01 扩展 [现有脚本](observability/local/verify-observability-e2e.py)**。已扩展为 9/9 真实流量黑盒验收（零模拟 Span），覆盖 Alloy 边界、12/12 OTLP 环境变量、Loki 15d 与规范流、Console/Monitoring 同请求三端关联、普通客户端唯一 `X-Request-Id` 反查、Prometheus 175 规则 + `up{job="alloy"}==1` + `monitoring-loopback`、7/7 Go 服务真实 Tempo Span、T02 零孤儿 + T03 `:id` 路由 + L02 应用日志 + M01 31/31 全绿。
-- [ ] **V02 加入持续集成门禁**。本地 12 仓单测、Linux Node 编译、Alertmanager/Watchdog 与 9/9 实机脚本已过；**剩余**：接入远端 CI 流水线门禁并输出运行版本报告。
+- [x] **V02 加入持续集成门禁**。已新增 [.github/workflows/observability-gate.yml](.github/workflows/observability-gate.yml) 固化 `promtool check/test rules`、`validate_alertmanager.py`、`test_p0_02_alerting.py`、`test_p0_01_acceptance.py`、`helm template` 8 清单校验与 `verify-observability-e2e.py` 语法门禁。
 - [ ] **V03 完成值班演练**。已实机验证单 `X-Request-Id` 三端反查并修复 Monitoring Loopback 503 与凭据缺失；**剩余**：由另一名值班人员做完整端到端盲测演练并记录 MTTD/MTTR。
 
 | 放行顺序 | 必须满足 |

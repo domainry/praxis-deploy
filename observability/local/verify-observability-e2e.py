@@ -312,27 +312,42 @@ def check_live_prometheus_stall_alerts_alloy_and_loopback():
 
 
 def check_all_seven_go_services_export_live_tempo_spans():
-    """P0-1/P0-4: Send real HTTP requests to all 7 core Go services and verify every single one
+    """P0-1/P0-4/T06: Send real HTTP requests to all 9 Go services and verify every single one
     exports a native OTLP SERVER span into Tempo (proving no stale binary without OTLP exporter)."""
     endpoints = [
-        ("praxis-console",     "http://127.0.0.1:31800/api/project/status"),
-        ("praxis-monitoring",  "http://127.0.0.1:31800/api/monitoring-management/v1/overview"),
-        ("praxis-control",     "http://127.0.0.1:31800/api/control-management/v1/runtimes"),
-        ("praxis-identity",    "http://127.0.0.1:31800/api/identity-management/v1/users"),
-        ("praxis-llm-usage",   "http://127.0.0.1:31800/api/usage-management/v1/accounts"),
-        ("praxis-secret",      "http://127.0.0.1:31800/api/secret-management/v1/secrets"),
-        ("praxis-llm-gateway", "http://127.0.0.1:31800/api/model-management/v1/models"),
+        ("praxis-console",     "http://127.0.0.1:31800/api/project/status", None),
+        ("praxis-monitoring",  "http://127.0.0.1:31800/api/monitoring-management/v1/overview", None),
+        ("praxis-control",     "http://127.0.0.1:31800/api/control-management/v1/runtimes", None),
+        ("praxis-identity",    "http://127.0.0.1:31800/api/identity-management/v1/users", None),
+        ("praxis-llm-usage",   "http://127.0.0.1:31800/api/usage-management/v1/accounts", None),
+        ("praxis-secret",      "http://127.0.0.1:31800/api/secret-management/v1/secrets", None),
+        ("praxis-llm-gateway", "http://127.0.0.1:31800/api/model-management/v1/models", None),
+        ("praxis-git-broker",  "http://git-broker:31950/api/git-broker-management/v1/connections", "praxis-v014-edge-events-1"),
+        ("praxis-plugins",     "http://plugins:31950/api/plugins-management/v1/plugins", "praxis-v014-edge-events-1"),
     ]
     sent = []
-    for svc, url in endpoints:
+    for svc, url, via_container in endpoints:
         tid = secrets.token_hex(16)
         sid = secrets.token_hex(8)
-        req = urllib.request.Request(url, headers={"traceparent": f"00-{tid}-{sid}-01"})
-        try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                _ = resp.status
-        except urllib.error.HTTPError:
-            pass
+        tp = f"00-{tid}-{sid}-01"
+        if via_container:
+            run(
+                [
+                    "docker", "exec", via_container, "python3", "-c",
+                    f"import urllib.request, urllib.error\n"
+                    f"req = urllib.request.Request({url!r}, headers={{'traceparent': {tp!r}}})\n"
+                    f"try: urllib.request.urlopen(req, timeout=5)\n"
+                    f"except urllib.error.HTTPError: pass\n",
+                ],
+                check=False,
+            )
+        else:
+            req = urllib.request.Request(url, headers={"traceparent": tp})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    _ = resp.status
+            except urllib.error.HTTPError:
+                pass
         sent.append((svc, tid))
 
     missing = []

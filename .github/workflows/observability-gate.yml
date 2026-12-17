@@ -1,0 +1,77 @@
+name: Observability Release Gate
+
+on:
+  pull_request:
+    paths:
+      - "observability/**"
+      - "helm/praxis-code/**"
+      - ".github/workflows/observability-gate.yml"
+  push:
+    branches: [main]
+    paths:
+      - "observability/**"
+      - "helm/praxis-code/**"
+      - ".github/workflows/observability-gate.yml"
+  workflow_dispatch:
+
+jobs:
+  observability-static-and-unit-gates:
+    name: Rules, Alertmanager, Watchdog & Helm Gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python YAML dependency
+        run: pip install pyyaml
+
+      - name: Validate Prometheus rules with promtool
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/observability/rules:/rules:ro" \
+            --entrypoint promtool \
+            prom/prometheus:v3.2.1 \
+            check rules /rules/p1-extended-rules.yaml
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/observability/rules:/rules:ro" \
+            --entrypoint promtool \
+            prom/prometheus:v3.2.1 \
+            test rules /rules/p1-extended-rules.test.yaml
+
+      - name: Validate Alertmanager enterprise config & routing tests
+        run: |
+          python3 observability/alerting/validate_alertmanager.py
+          python3 observability/alerting/test_p0_02_alerting.py
+
+      - name: Validate Watchdog independent liveness acceptance
+        run: python3 observability/watchdog/test_p0_01_acceptance.py
+
+      - name: Validate Helm two-tier Collector & Alloy manifests
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Render and parse Helm observability manifests
+        run: |
+          helm template praxis-code ./helm/praxis-code \
+            -f ./helm/praxis-code/values-ha.yaml \
+            --set networkPolicy.enabled=true \
+            --set-json 'networkPolicy.prometheusHTTPSPeers=[{"ipBlock":{"cidr":"203.0.113.10/32"}}]' \
+            --set edge.enabled=false \
+            --set control.runtime.driver=remote_docker \
+            --set control.commandSigningKey.keyID=control-command-key-1 \
+            --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+            --set observabilityHA.otelCollector.enabled=true \
+            --set observabilityHA.otelCollector.image=otel/opentelemetry-collector-contrib:0.123.0 \
+            --set observabilityHA.alloy.enabled=true \
+            --set observabilityHA.alloy.image=grafana/alloy:v1.5.1 \
+            --show-only templates/observability-otel-collector.yaml \
+            --show-only templates/observability-alloy.yaml \
+            | python3 -c 'import sys, yaml; docs = [d for d in yaml.safe_load_all(sys.stdin) if d]; assert len(docs) == 8, f"expected 8 docs, got {len(docs)}"; print("HELM_OBSERVABILITY_DOCS_OK:", len(docs))'
+
+      - name: Verify live E2E script syntax
+        run: python3 -m py_compile observability/local/verify-observability-e2e.py
