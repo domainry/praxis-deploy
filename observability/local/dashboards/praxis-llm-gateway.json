@@ -1,0 +1,236 @@
+{
+  "uid": "praxis-enterprise-llm-gateway",
+  "title": "Praxis Enterprise · LLM 网关、路由与熔断",
+  "tags": [
+    "praxis",
+    "llm-gateway"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "模型熔断器状态 (llm_gateway.provider_circuit)",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_dependency_state{owner=\"llm_gateway\",dependency_key=\"llm_gateway.provider_circuit\"}",
+          "legendFormat": "Circuit",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "熔断器错误率 / 摘除比例",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_dependency_error_ratio{owner=\"llm_gateway\",dependency_key=\"llm_gateway.provider_circuit\"}",
+          "legendFormat": "Ejection Ratio",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Settlement Outbox 队列深度",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "praxis:llm_gateway:settlement_queue_depth",
+          "legendFormat": "Outbox",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "LLM 网关依赖健康趋势",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_dependency_state{owner=\"llm_gateway\"}",
+          "legendFormat": "{{key}} ({{state}})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "LLM 网关 SLO 成功率",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "praxis:llm_gateway:slo_success_ratio",
+          "legendFormat": "{{slo_key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "title": "路由并发与速率容量利用率",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "domainry_owner_capacity_utilization_ratio{owner=\"llm_gateway\"}",
+          "legendFormat": "{{key}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Settlement Outbox 最老消息延迟 (秒)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "praxis_prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "praxis:llm_gateway:settlement_queue_oldest_age_seconds",
+          "legendFormat": "oldest_age_s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "praxis_prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
