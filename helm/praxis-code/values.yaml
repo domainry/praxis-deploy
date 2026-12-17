@@ -58,6 +58,8 @@ identity:
     adminName: Administrator
 
 control:
+  githubGovernanceSecret: ""
+  githubWorkbenchPublication: false
   image: ghcr.io/domainry/praxis-control:0.1.4@sha256:88bc1b125771f262524150d9acd9cbcebb5200ac72b37b5c4e84d2960db91e56
   serviceURL: https://console.example.com
   replicas: 1
@@ -77,6 +79,7 @@ control:
     caKey: ca.crt
   guardEndpoint: https://guard.example.com
   developmentGuardHost: ""
+  developmentSecretHost: ""
   browserIdentity:
     existingSecret: praxis-control-browser-identity
     credentialKey: credential
@@ -97,12 +100,16 @@ control:
     imageDigest: ""
     securityProfileRevision: runtime-security-v1
     networkPolicyRevision: runtime-network-v1
+    # Each environment uses a trusted runtime image pinned by SHA-256.
+    # Example entry: {id: python, name: Python, image: {reference: registry.example.org/runtime:python, digest: sha256:...}}
+    cloudEnvironments: []
     profiles:
+      # Control reserves one runtime per tenant and user for all languages.
       - executionProfile: standard
         resources:
           cpuMillis: 2000
           memoryBytes: 4294967296
-          volumeBytes: 21474836480
+          volumeBytes: 53687091200
           pidsLimit: 512
         idleTimeoutSeconds: 1800
     codingAgents:
@@ -182,6 +189,10 @@ console:
         sessionTokenKey: session-token
 
 monitoring:
+  aiDiagnosis:
+    enabled: false
+    gatewayOrigin: ""
+    existingSecret: ""
   permissionUsageHTTPSOrigin: ""
   tenantRegistries:
     existingSecret: ""
@@ -309,6 +320,7 @@ usage:
     privateKeyKey: private-key
 
 secret:
+  githubOAuthSecretName: ""
   image: ghcr.io/domainry/praxis-secret:0.1.4@sha256:038a987e4af38e1fb80d275127cc6c14ce6e164fb608c5ba93cc903b6ccfd45f
   publicURL: https://secret.example.com
   managementOrigins:
@@ -379,8 +391,6 @@ guard:
       secretKey: token
 
 node:
-  database:
-    credentialsHostDirectory: /run/praxis-node-postgres
   image: ghcr.io/domainry/praxis-node:0.1.4@sha256:aea6b833bea6a9ef5879a44c60c50ebccb8cbd9697e8529fc2a2aed47997b21a
   runtimeImage: ghcr.io/domainry/praxis-code-runtime:0.1.3
   storage: 10Gi

@@ -1,0 +1,41 @@
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]
+  - job_name: otel-collector
+    static_configs:
+      - targets: [otel-collector:8888]
+  - job_name: tempo
+    static_configs:
+      - targets: [tempo:3200]
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+  - job_name: grafana
+    static_configs:
+      - targets: [grafana:3000]
+  - job_name: praxis-node
+    metrics_path: /node
+    static_configs:
+      - targets: [node:31989]
+    authorization:
+      credentials_file: /run/node-scrape/scrape
+    follow_redirects: false
+  - job_name: praxis-relay
+    metrics_path: /relay
+    static_configs:
+      - targets: [node:31989]
+    authorization:
+      credentials_file: /run/node-scrape/scrape
+    follow_redirects: false
+  - job_name: praxis-runtime
+    metrics_path: /runtime
+    static_configs:
+      - targets: [node:31989]
+    authorization:
+      credentials_file: /run/node-scrape/scrape
+    follow_redirects: false
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]

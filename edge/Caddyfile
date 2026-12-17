@@ -18,6 +18,11 @@
   @codeApp path /code /code/*
   header @codeApp Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; form-action 'self'"
 
+  handle_path /scim/v2/* {
+    rewrite * /api/identity-scim/v2{uri}
+    reverse_proxy identity:31810
+  }
+
   @identityManagement path /api/identity-management/v1/* /api/identity/v1/webauthn/* /api/identity/v1/break-glass/*
   handle @identityManagement {
     reverse_proxy identity:31810 {
@@ -94,7 +99,7 @@
     }
   }
 
-  @control path /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
+  @control path /api/github/v1/webhook /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
   handle @control {
     reverse_proxy control:31900 {
       header_up -Forwarded

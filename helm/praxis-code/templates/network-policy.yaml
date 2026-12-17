@@ -182,6 +182,14 @@ spec:
     - from:
         - podSelector:
             matchLabels:
+              app: praxis-secret
+        {{- if not .Values.edge.enabled }}
+        - podSelector:
+            matchLabels:
+              app: praxis-git-broker
+        {{- end }}
+        - podSelector:
+            matchLabels:
               app: praxis-identity
         - podSelector:
             matchLabels:
@@ -430,6 +438,14 @@ spec:
     - Ingress
   ingress:
     - from:
+        - podSelector:
+            matchLabels:
+              app: praxis-control
+        {{- if not .Values.edge.enabled }}
+        - podSelector:
+            matchLabels:
+              app: praxis-git-broker
+        {{- end }}
         - podSelector:
             matchLabels:
               app: praxis-monitoring

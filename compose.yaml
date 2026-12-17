@@ -48,6 +48,7 @@ services:
     image: ${PRAXIS_IDENTITY_IMAGE}
     restart: unless-stopped
     environment:
+      PRAXIS_WORKFLOW_DIRECTORY_KEY: "${PRAXIS_WORKFLOW_DIRECTORY_KEY:-}"
       APP_ENV: development
       HTTP_BIND_HOST: 0.0.0.0
       PORT: 31810
@@ -265,6 +266,7 @@ services:
     image: ${PRAXIS_LLM_USAGE_IMAGE}
     restart: unless-stopped
     environment:
+      PRAXIS_WORKFLOW_KEY: "${PRAXIS_USAGE_WORKFLOW_KEY:-}"
       DATABASE_DRIVER: postgres
       DATABASE_DSN: ${PRAXIS_USAGE_DATABASE_DSN:?set PRAXIS_USAGE_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
@@ -272,6 +274,7 @@ services:
       PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
       PRAXIS_LLM_USAGE_DEVELOPMENT: "true"
       PRAXIS_LLM_USAGE_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_LLM_USAGE_QUOTA_WEBHOOKS: "${PRAXIS_LLM_USAGE_QUOTA_WEBHOOKS:-}"
       PRAXIS_LLM_USAGE_MANAGEMENT_ENABLED: "true"
       PRAXIS_LLM_USAGE_MANAGEMENT_ALLOWED_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
       PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID: ${PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID:?set PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID}
@@ -309,6 +312,8 @@ services:
       PRAXIS_SECRET_DEVELOPMENT_IDENTITY_HOST: identity
       PRAXIS_SECRET_DEVELOPMENT_CONTROL_HOST: control
       PRAXIS_CONTROL_SERVICE_ENDPOINT: http://control:31900
+      PRAXIS_GITHUB_CLIENT_ID: "${PRAXIS_GITHUB_CLIENT_ID:-}"
+      PRAXIS_GITHUB_CLIENT_SECRET: "${PRAXIS_GITHUB_CLIENT_SECRET:-}"
       PRAXIS_SECRET_MANAGEMENT_ALLOWED_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
       PRAXIS_SECRET_WORKLOAD_KEY_ID: ${PRAXIS_SECRET_WORKLOAD_KEY_ID:?set PRAXIS_SECRET_WORKLOAD_KEY_ID}
       PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-secret/workload.key
@@ -340,9 +345,11 @@ services:
     image: ${PRAXIS_CONTROL_IMAGE}
     restart: unless-stopped
     environment:
+      PRAXIS_WORKFLOW_KEY: "${PRAXIS_CONTROL_WORKFLOW_KEY:-}"
       DATABASE_DRIVER: postgres
       DATABASE_DSN: ${PRAXIS_CONTROL_DATABASE_DSN:?set PRAXIS_CONTROL_DATABASE_DSN}
       IDENTITY_ENDPOINT: http://identity:31810
+      PRAXIS_PLUGINS_ENDPOINT: http://plugins:31950
       PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT: http://identity:31810
       PRAXIS_CONTROL_RUNTIME_IDENTITY_PUBLIC_ORIGIN: http://praxis-identity:31810
       IDENTITY_ISSUER: http://localhost:31810
@@ -352,6 +359,8 @@ services:
       PRAXIS_CONTROL_DEVELOPMENT: "true"
       PRAXIS_CONTROL_DEVELOPMENT_IDENTITY_HOST: identity
       PRAXIS_CONTROL_DEVELOPMENT_GUARD_HOST: guard
+      PRAXIS_SECRET_ENDPOINT: http://secret:31942
+      PRAXIS_CONTROL_DEVELOPMENT_SECRET_HOST: secret
       PRAXIS_LLM_GUARD_ENDPOINT: http://guard:31930
       PRAXIS_RELAY_PUBLIC_ORIGIN: ${PRAXIS_RELAY_PUBLIC_ORIGIN:?set PRAXIS_RELAY_PUBLIC_ORIGIN}
       PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS: ${PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS:?set PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS}
@@ -363,6 +372,7 @@ services:
       PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE: /run/secrets/praxis-control/command-signing.key
       PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
       PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE: /run/config/praxis-control/node-connections.json
+      PRAXIS_CONTROL_PROJECT_NODES: ${PRAXIS_CONTROL_PROJECT_NODES:-}
       PRAXIS_CONTROL_RUNTIME_CONFIG_FILE: /run/config/praxis-control/runtime.json
       PRAXIS_CONTROL_ARTIFACT_DIR: /var/lib/praxis-control/artifacts
     networks:
@@ -393,6 +403,9 @@ services:
     image: ${PRAXIS_CONSOLE_IMAGE}
     restart: unless-stopped
     environment:
+      PRAXIS_WORKFLOW_DIRECTORY_KEY: "${PRAXIS_WORKFLOW_DIRECTORY_KEY:-}"
+      PRAXIS_WORKFLOW_SOURCES: >-
+        [{"Name": "control", "URL": "http://control:31900", "Key": "${PRAXIS_CONTROL_WORKFLOW_KEY:-}"}, {"Name": "usage", "URL": "http://usage:31941", "Key": "${PRAXIS_USAGE_WORKFLOW_KEY:-}"}, {"Name": "plugins", "URL": "http://plugins:31950", "Key": "${PRAXIS_PLUGINS_WORKFLOW_KEY:-}"}]
       APP_ENV: development
       IDENTITY_ENDPOINT: http://identity:31810
       IDENTITY_ISSUER: http://localhost:31810
@@ -460,7 +473,6 @@ services:
       PRAXIS_MONITORING_TARGETS_FILE: /run/config/praxis-monitoring/targets.json
       PRAXIS_MONITORING_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
       PRAXIS_MONITORING_BIND_HOST: 0.0.0.0
-      PRAXIS_MONITORING_OPS_DB: /var/lib/praxis-monitoring/operations.db
     networks:
       - default
       - edge
@@ -605,8 +617,6 @@ services:
       - "--development"
       - "--data-dir"
       - "/var/lib/praxis-node"
-      - "--database-dsn-file"
-      - "/run/secrets/praxis-node-postgres/dsn"
       - "--node-id"
       - "node-docker-local"
       - "--control-url"
@@ -659,7 +669,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - node-data:/var/lib/praxis-node
-      - ${PRAXIS_NODE_DATABASE_DSN_FILE:?set PRAXIS_NODE_DATABASE_DSN_FILE}:/run/secrets/praxis-node-postgres/dsn:ro
+      - /sys/fs/cgroup:/run/praxis-cgroups:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-node-enrollment-key:ro
       - ${PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE:?set PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE}:/run/config/praxis-control/command-trust-bundle.json:ro
@@ -669,12 +679,18 @@ services:
     image: ${PRAXIS_PLUGINS_IMAGE:-praxis-plugins:local-ui2}
     restart: unless-stopped
     environment:
+      PRAXIS_WORKFLOW_KEY: "${PRAXIS_PLUGINS_WORKFLOW_KEY:-}"
+      IDENTITY_ISSUER: http://localhost:31810
+      IDENTITY_BROWSER_APPLICATION_CREDENTIAL: praxis-plugins-local-browser-credential-2026
+      PRAXIS_PLUGINS_DEVELOPMENT: "true"
       PRAXIS_PLUGINS_ADDR: 0.0.0.0:31950
-      PRAXIS_PLUGINS_DATA: /var/lib/praxis-plugins/plugins.sqlite
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: ${PRAXIS_PLUGINS_DATABASE_DSN:?set PRAXIS_PLUGINS_DATABASE_DSN}
       PRAXIS_PLUGINS_BLOB_DIR: /var/lib/praxis-plugins/blobs
       PRAXIS_IDENTITY_URL: http://identity:31810
       PRAXIS_LLM_GATEWAY_URL: http://model:31940
-      PRAXIS_SECURITY_ANALYZER_MODEL: ${PRAXIS_SECURITY_ANALYZER_MODEL:-gpt-5}
+      PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN: http://praxis-model:31940
+      PRAXIS_LLM_GATEWAY_ROUTE: ${PRAXIS_LLM_GATEWAY_ROUTE:-primary}
       PRAXIS_LLM_USAGE_URL: http://usage:31941
       PRAXIS_PLUGINS_SERVICE_TOKEN: ${PRAXIS_PLUGINS_SERVICE_TOKEN:-praxis-plugins-service-token}
     networks:
@@ -682,6 +698,8 @@ services:
       - edge
     volumes:
       - plugins-data:/var/lib/praxis-plugins
+      - ${PRAXIS_PLUGIN_RUNTIME_DIR:-./.local/plugin-runtime}:/run/secrets/praxis-plugins/runtime:ro
+      - ${PRAXIS_ANALYZER_RUNTIME_DIR:-./.local/analyzer-runtime}:/run/secrets/praxis-plugins/analyzer:ro
     depends_on:
       identity:
         condition: service_healthy

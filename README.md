@@ -32,7 +32,7 @@ Tenant 是 Secret 的绝对边界。Tenant-owned Secret 仅表示同一租户内
 
 Console、Identity、Control、Monitoring、Guard、Model Gateway、Usage、Secret 和 Git Broker 各使用独立 PostgreSQL 数据库和最小权限角色。Compose 从对应服务的 DSN 环境变量注入，Helm 从对应服务的 Secret 读取。
 
-Docker Node 使用独立的数据库和角色。Compose 通过 `PRAXIS_NODE_DATABASE_DSN_FILE` 挂载 Node 私有 DSN。Remote Docker Helm 需要在每台 Node 预置 `/run/praxis-node-postgres/<节点名>/dsn`，每个文件采用 `0600`，每台 Node 只放自己的 DSN。生产连接使用 `verify-full`，连接证书需与 DSN 主机名匹配。Node 的数据库权限不能延伸到其它服务。出口代理运行时使用脱敏缓冲区。
+Node 在本机私有目录中保存 SQLite 状态、密钥和出口审计。每台主机使用独立的持久目录，禁止将该目录挂到用户开发机。
 
 托管 Coding Runtime 在每个用户自己的容器内启动一个 PostgreSQL，只监听私有 Unix Socket，数据库随该用户的存储卷持久化。开发机 CLI 可使用私有 DSN 文件连接开发 PostgreSQL。Relay 保持无数据库。
 

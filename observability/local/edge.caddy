@@ -1,0 +1,48 @@
+  # Signed local bundles have immutable URLs, even for same-version rebuilds.
+  @signedModules path_regexp signedModules ^/praxis/modules/[^/]+/[^/]+/sha256-[a-f0-9]{64}\.js$
+  handle @signedModules {
+    root * /srv/ux-static
+    file_server
+  }
+  header /praxis/modules/* >Cache-Control "no-store"
+  handle /oauth2/* {
+    reverse_proxy identity:31810
+  }
+  @consoleLogout {
+    method POST
+    path /api/auth/logout
+  }
+  header @consoleLogout +Set-Cookie "praxis_grafana_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+  # Keep only request class, duration and outcome. Never forward request URLs or headers.
+  map {http.request.uri.path} {obs_service} {
+    ~^/api/identity(-management)?/ domainry-identity
+    ~^/api/monitoring(-management)?/ praxis-monitoring
+    ~^/api/(control-management|code)/ praxis_control
+    ~^/api/model(-management)?/ praxis_llm_gateway
+    ~^/api/guard(-management)?/ praxis_llm_guard
+    ~^/api/usage(-management)?/ praxis_llm_usage
+    ~^/api/secret(-management)?/ praxis_secret
+    ~^/api/plugins(-management)?/ praxis-plugins
+    ~^/api/git/ praxis-git-broker
+    default praxis_console
+  }
+  @obsApi path /api/*
+  @obsSkip not path /api/*
+  log_skip @obsSkip
+  log_append @obsApi service_name {obs_service}
+  log_append @obsApi request_method {http.request.method}
+  log_append @obsApi request_id {http.request.uuid}
+  log {
+    output net udp/edge-events:9200
+    format filter {
+      wrap json
+      fields {
+        request delete
+        resp_headers delete
+        user_id delete
+        err_trace delete
+        err_id delete
+        msg delete
+      }
+    }
+  }

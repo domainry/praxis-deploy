@@ -28,8 +28,9 @@ jq -e '
   and (environment("node") | has("PRAXIS_RUNTIME_VOLUME_DRIVER"))
   and (environment("node") | has("PRAXIS_RUNTIME_VOLUME_QUOTA_OPTION"))
   and (environment("node") | has("PRAXIS_RUNTIME_VOLUME_OPTIONS"))
-  and (command("node") | contains("--database-dsn-file\n/run/secrets/praxis-node-postgres/dsn"))
-  and (targets("node") | contains("/run/secrets/praxis-node-postgres/dsn"))
+  and any(.services.node.volumes[]; .target == "/run/praxis-cgroups" and .source == "/sys/fs/cgroup" and .read_only)
+  and (command("node") | contains("--database-dsn-file") | not)
+  and (targets("node") | contains("/run/secrets/praxis-node-postgres/dsn") | not)
   and ((environment("node") | has("DATABASE_DSN")) | not)
   and ((environment("node") | with_entries(select(.key | startswith("PRAXIS_WORKSPACE_VOLUME_")))) == {})
   and (targets("node") | contains("/run/config/praxis-llm-guard/admission-trust-bundle.json"))
@@ -375,8 +376,8 @@ require "$node" '/run/praxis-runtime-firewall/attestation\.json'
 require "$node" '/run/config/praxis-llm-guard/admission-trust-bundle\.json'
 require "$node" '/run/config/praxis-control/command-trust-bundle\.json'
 require "$node" '--node-id'
-require "$node" '--database-dsn-file'
-require "$node" '/run/secrets/praxis-node-postgres/'
+reject "$node" '--database-dsn-file'
+reject "$node" '/run/secrets/praxis-node-postgres/'
 reject "$node" 'name: DATABASE_DSN|name: DATABASE_URL'
 require "$node" '--control-url'
 require "$node" 'https://praxis-control:31900'

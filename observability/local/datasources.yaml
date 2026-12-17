@@ -1,0 +1,27 @@
+apiVersion: 1
+datasources:
+  - name: Tempo
+    type: tempo
+    uid: praxis_tempo
+    url: http://tempo:3200
+    access: proxy
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: praxis_loki
+        filterByTraceID: true
+        tags:
+          - key: service.name
+            value: service_name
+  - name: Loki
+    type: loki
+    uid: praxis_loki
+    url: http://loki:3100
+    access: proxy
+    editable: false
+  - name: Prometheus
+    type: prometheus
+    uid: praxis_prometheus
+    url: http://prometheus:9090
+    access: proxy
+    editable: false

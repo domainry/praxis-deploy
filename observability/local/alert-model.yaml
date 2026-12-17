@@ -1,0 +1,24 @@
+services:
+  monitoring:
+    environment:
+      PRAXIS_MONITORING_AI_DIAGNOSIS_ENABLED: "true"
+      PRAXIS_MONITORING_AI_DIAGNOSIS_NETWORK_SCOPE: loopback_development
+      PRAXIS_MONITORING_AI_DIAGNOSIS_ENDPOINT: http://127.0.0.1:31982/v1/chat/completions
+      PRAXIS_MONITORING_AI_DIAGNOSIS_TIMEOUT_SECONDS: "25"
+      PRAXIS_MONITORING_AI_DIAGNOSIS_CACHE_TTL_SECONDS: "90"
+  alert-model:
+    image: praxis-alert-model:local
+    network_mode: service:monitoring
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    cpus: 3
+    mem_limit: 2g
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "3"
+    command: ["--model", "/models/alarm.gguf", "--alias", "praxis-alerts-qwen2.5-1.5b", "--host", "127.0.0.1", "--port", "31982", "--ctx-size", "2048", "--threads", "3", "--parallel", "1", "--poll", "0", "--load-mode", "none", "--no-webui"]
+    volumes:
+      - ./.local/observability/models/alarm.gguf:/models/alarm.gguf:ro

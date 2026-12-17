@@ -1,0 +1,5 @@
+route:
+  receiver: console
+  group_by: [alertname, owner]
+receivers:
+  - name: console

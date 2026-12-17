@@ -1,0 +1,13 @@
+# Optional override. Mount a private directory populated by the operator.
+services:
+  control:
+    environment:
+      PRAXIS_GITHUB_GOVERNANCE_FILE: /run/secrets/praxis-github/registry.json
+      PRAXIS_GITHUB_WORKBENCH_KEY_FILE: ${PRAXIS_GITHUB_WORKBENCH_KEY_FILE:-}
+    volumes:
+      - type: bind
+        source: ${PRAXIS_GITHUB_CONFIG_DIR:?set PRAXIS_GITHUB_CONFIG_DIR}
+        target: /run/secrets/praxis-github
+        read_only: true
+        bind:
+          create_host_path: false

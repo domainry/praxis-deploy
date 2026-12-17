@@ -14,6 +14,7 @@ data:
         "reference": {{ required "control.runtime.imageReference is required" .Values.control.runtime.imageReference | quote }},
         "digest": {{ $runtimeImageDigest | quote }}
       },
+      "cloudEnvironments": {{ toJson .Values.control.runtime.cloudEnvironments }},
       "runtimeProfiles": {{ toJson .Values.control.runtime.profiles }},
       "codingAgents": {{ toJson .Values.control.runtime.codingAgents }},
       "gitBrokerOrigin": {{ required "control.runtime.gitBrokerOrigin is required" .Values.control.runtime.gitBrokerOrigin | quote }},
@@ -66,6 +67,14 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            {{- with .Values.control.githubGovernanceSecret }}
+            - name: PRAXIS_GITHUB_GOVERNANCE_FILE
+              value: /run/secrets/praxis-github/registry.json
+            {{- if $.Values.control.githubWorkbenchPublication }}
+            - name: PRAXIS_GITHUB_WORKBENCH_KEY_FILE
+              value: /run/secrets/praxis-github/workbench.seed
+            {{- end }}
+            {{- end }}
             - name: DATABASE_DRIVER
               value: postgres
             - name: DATABASE_DSN
@@ -105,6 +114,12 @@ spec:
               value: {{ .Values.control.development | quote }}
             - name: PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS
               value: {{ required "control.managementOrigins is required" .Values.control.managementOrigins | join "," | quote }}
+            - name: PRAXIS_SECRET_ENDPOINT
+              value: {{ required "secret.publicURL is required" .Values.secret.publicURL | quote }}
+            {{- if .Values.control.developmentSecretHost }}
+            - name: PRAXIS_CONTROL_DEVELOPMENT_SECRET_HOST
+              value: {{ .Values.control.developmentSecretHost | quote }}
+            {{- end }}
             - name: PRAXIS_LLM_GUARD_ENDPOINT
               value: {{ required "control.guardEndpoint is required" .Values.control.guardEndpoint | quote }}
             - name: PRAXIS_RELAY_PUBLIC_ORIGIN
@@ -171,6 +186,11 @@ spec:
             - name: https
               containerPort: 31900
           volumeMounts:
+            {{- with .Values.control.githubGovernanceSecret }}
+            - name: github-governance
+              mountPath: /run/secrets/praxis-github
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: /var/lib/praxis-control
             - name: control-tls
@@ -229,6 +249,12 @@ spec:
               port: https
               scheme: HTTPS
       volumes:
+        {{- with .Values.control.githubGovernanceSecret }}
+        - name: github-governance
+          secret:
+            secretName: {{ . | quote }}
+            defaultMode: 0440
+        {{- end }}
         - name: data
           persistentVolumeClaim:
             claimName: praxis-control

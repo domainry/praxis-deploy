@@ -85,6 +85,20 @@ spec:
               value: /run/secrets/praxis-monitoring/browser-credential
             - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
               value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            {{- if .Values.monitoring.aiDiagnosis.enabled }}
+            - name: PRAXIS_MONITORING_AI_DIAGNOSIS_ENABLED
+              value: "true"
+            - name: PRAXIS_MONITORING_AI_DIAGNOSIS_ENDPOINT
+              value: {{ required "AI diagnosis requires a private gateway origin" .Values.monitoring.aiDiagnosis.gatewayOrigin | quote }}
+            - name: PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN
+              value: {{ required "model.publicURL is required" .Values.model.publicURL | quote }}
+            - name: PRAXIS_MONITORING_AI_DIAGNOSIS_RUNTIME_DIR
+              value: /run/secrets/diagnosis
+            - name: PRAXIS_MONITORING_AI_DIAGNOSIS_NETWORK_SCOPE
+              value: private_service
+            - name: PRAXIS_MONITORING_AI_DIAGNOSIS_TIMEOUT_SECONDS
+              value: "10"
+            {{- end }}
             - name: PRAXIS_MONITORING_DEVELOPMENT
               value: "false"
             - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
@@ -132,6 +146,11 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            {{- if .Values.monitoring.aiDiagnosis.enabled }}
+            - name: diagnosis
+              mountPath: /run/secrets/diagnosis
+              readOnly: true
+            {{- end }}
             - name: browser-identity
               mountPath: /run/secrets/praxis-monitoring/browser-credential
               subPath: credential
@@ -154,6 +173,12 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- if .Values.monitoring.aiDiagnosis.enabled }}
+        - name: diagnosis
+          secret:
+            secretName: {{ required "AI diagnosis requires dedicated runtime credentials" .Values.monitoring.aiDiagnosis.existingSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
         {{- if or $registries.alertmanager $registries.prometheus $registries.grafana }}
         - name: tenant-registry-source
           secret:

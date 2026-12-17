@@ -16,10 +16,16 @@ RUN apk add --no-cache curl \
 
 WORKDIR /src/prometheus-${PROMETHEUS_VERSION}
 
+# v3.17.0 derives the logical timestamp from wall time, while the ticker
+# is monotonic. A slightly early tick must advance once, never repeat
+# the previous timestamp. Preserve genuinely missed intervals after sleep.
+RUN test "$(grep -Fc 'missed := (time.Since(evalTimestamp) / g.interval) - 1' rules/group.go)" = 2 \
+    && sed -i 's|missed := (time.Since(evalTimestamp) / g.interval) - 1|missed := max(0, (time.Since(evalTimestamp) / g.interval) - 1)|g' rules/group.go
+
 RUN go get "golang.org/x/net@${GOLANG_X_NET_VERSION}" \
     && mkdir -p /out /rootfs/prometheus /rootfs/etc/prometheus \
     && cp documentation/examples/prometheus.yml /rootfs/etc/prometheus/prometheus.yml \
-    && CGO_ENABLED=0 go build \
+    && CGO_ENABLED=0 go build -p 3 \
       -trimpath \
       -tags netgo \
       -ldflags="-s -w -X github.com/prometheus/common/version.Version=${PROMETHEUS_VERSION} -X github.com/prometheus/common/version.Revision=${PROMETHEUS_REVISION} -X github.com/prometheus/common/version.Branch=tags/v${PROMETHEUS_VERSION} -X github.com/prometheus/common/version.BuildUser=praxis-deploy" \

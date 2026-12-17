@@ -78,6 +78,8 @@ case "${mode}" in
       --set-string "monitoring.image=${monitoring_image}" \
       --set-string "relay.image=${relay_image}" \
       --set-string "node.runtimeImage=${runtime_image}" \
+      --set-string "control.runtime.imageReference=${runtime_image%@*}" \
+      --set-string "control.runtime.imageDigest=${runtime_image##*@}" \
       --set-string "secret.image=${secret_image}" \
       --set-string "usage.image=${usage_image}" \
       --set-string "monitoring.prometheus.image=${prometheus_image}"

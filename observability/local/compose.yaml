@@ -1,0 +1,237 @@
+x-local-ready: &local-ready
+  interval: 15s
+  timeout: 6s
+  start_period: 20s
+  retries: 4
+services:
+  console:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31800"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  control:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31900"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  secret:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31942"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  model:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31940"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  usage:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31941"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  guard:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31930"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  git-broker:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31950"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+  node-metrics:
+    image: python:3.13-alpine
+    user: "10001:10001"
+    read_only: true
+    restart: unless-stopped
+    network_mode: service:node
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    command: [python, -B, /app/node_metrics.py]
+    volumes:
+      - ./observability/local/node_metrics.py:/app/node_metrics.py:ro
+      - node-scrape:/credentials:ro
+      - ${LOCAL_NODE_API_TOKEN_FILE:?set LOCAL_NODE_API_TOKEN_FILE to node-api-token}:/credentials/node:ro
+      - ${PRAXIS_RELAY_MONITORING_TOKEN_FILE}:/credentials/relay:ro
+  edge-events:
+    image: python:3.13-alpine
+    user: "10001:10001"
+    read_only: true
+    restart: unless-stopped
+    networks: [edge, default]
+    command: [python, -B, /app/edge_events.py]
+    volumes:
+      - ./observability/local/edge_events.py:/app/edge_events.py:ro
+  edge:
+    depends_on:
+      edge-events:
+        condition: service_started
+    volumes:
+      - ./.local/observability/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.local/console-acceptance/ux-static:/srv/ux-static:ro
+  telemetry-init:
+    image: alpine:3.22
+    network_mode: none
+    volumes:
+      - tempo-data:/tempo
+      - loki-data:/loki
+      - monitoring-registry:/registry
+      - ./.local/observability/registry:/input:ro
+      - ./.local/observability/clients.json:/clients.json:ro
+      - oauth-clients:/oauth
+      - ./.local/observability/ready:/input-ready:ro
+      - local-probes:/probes
+      - ./.local/observability/node-scrape.token:/scrape-token:ro
+      - node-scrape:/shared
+    command: [sh, -ec, "cp /scrape-token /shared/scrape && touch /shared/node /shared/relay && chmod 600 /shared/scrape && chown 10001:10001 /shared/scrape && cp /input-ready /probes/ready.new && chmod 0555 /probes/ready.new && mv /probes/ready.new /probes/ready && cp /clients.json /oauth/clients.json && chmod 600 /oauth/clients.json && chown 10007:10007 /oauth/clients.json && cp /input/*.json /registry/ && chmod 600 /registry/*.json && chown 10001:10001 /registry/*.json /tempo /loki"]
+  alertmanager:
+    image: prom/alertmanager@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    command: [--config.file=/etc/alertmanager/local.yaml, --storage.path=/alertmanager, --cluster.listen-address=]
+    restart: unless-stopped
+    volumes:
+      - ./observability/local/alertmanager.yaml:/etc/alertmanager/local.yaml:ro
+      - alertmanager-data:/alertmanager
+  loki:
+    image: grafana/loki:3.4.2
+    command: [-config.file=/etc/loki/local.yaml]
+    restart: unless-stopped
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./observability/local/loki.yaml:/etc/loki/local.yaml:ro
+      - loki-data:/data
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: [-config.file=/etc/tempo/local.yaml]
+    restart: unless-stopped
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./observability/local/tempo.yaml:/etc/tempo/local.yaml:ro
+      - tempo-data:/data
+  otel-collector:
+    image: otel/opentelemetry-collector:0.123.0
+    command: [--config=/etc/otelcol/local.yaml]
+    restart: unless-stopped
+    volumes:
+      - ./observability/local/collector.yaml:/etc/otelcol/local.yaml:ro
+  identity:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31810"]
+    environment:
+      PRAXIS_IDENTITY_OAUTH_ORIGIN: http://127.0.0.1:31800
+      PRAXIS_IDENTITY_OAUTH_CLIENTS_FILE: /run/config/praxis-identity/oauth/clients.json
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    volumes:
+      - local-probes:/run/local-probes:ro
+      - oauth-clients:/run/config/praxis-identity/oauth:ro
+  grafana:
+    image: grafana/grafana:11.6.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:3300:3000"]
+    env_file: ./.local/observability/grafana.env
+    environment:
+      GF_DATABASE_TYPE: postgres
+      GF_DATABASE_HOST: postgres:5432
+      GF_DATABASE_NAME: praxis_grafana
+      GF_DATABASE_USER: praxis_grafana
+      GF_DATABASE_SSL_MODE: disable
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3300/
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Praxis
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: http://127.0.0.1:31800/oauth2/authorize
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://identity:31810/oauth2/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://identity:31810/oauth2/userinfo
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_SCOPES: "profile email"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: login
+      GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH: name
+      GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH: email
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN: "false"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_LOGIN_COOKIE_NAME: praxis_grafana_session
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/local/datasources.yaml:/etc/grafana/provisioning/datasources/local.yaml:ro
+      - grafana-data:/var/lib/grafana
+  monitoring:
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/run/local-probes/ready", "31951"]
+    depends_on:
+      telemetry-init:
+        condition: service_completed_successfully
+    environment:
+      PRAXIS_MONITORING_PROMETHEUS_REGISTRY_FILE: /registry/prometheus.json
+      PRAXIS_MONITORING_ALERTMANAGER_REGISTRY_FILE: /registry/alerts.json
+      PRAXIS_MONITORING_GRAFANA_REGISTRY_FILE: /registry/grafana.json
+    volumes:
+      - local-probes:/run/local-probes:ro
+      - monitoring-registry:/registry:ro
+  monitoring-loopback:
+    image: caddy:2-alpine
+    network_mode: service:monitoring
+    restart: unless-stopped
+    volumes:
+      - ./observability/local/Caddyfile:/etc/caddy/Caddyfile:ro
+  prometheus:
+    volumes:
+      - node-scrape:/run/node-scrape:ro
+      - ./.local/observability/rules.yaml:/etc/prometheus/rules/praxis-monitoring-rules.yaml:ro
+      - ./.local/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+volumes:
+  tempo-data:
+  loki-data:
+  alertmanager-data:
+  grafana-data:
+  monitoring-registry:
+  oauth-clients:
+  local-probes:
+  node-scrape:

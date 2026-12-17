@@ -35,8 +35,6 @@ spec:
           args:
             - "--data-dir"
             - "/var/lib/praxis-node"
-            - "--database-dsn-file"
-            - {{ printf "/run/secrets/praxis-node-postgres/%s/dsn" "$(PRAXIS_NODE_HOST_NAME)" | quote }}
             - "--node-id"
             - "node-$(PRAXIS_NODE_HOST_NAME)"
             - "--control-url"
@@ -104,8 +102,8 @@ spec:
               mountPath: /tmp
             - name: state
               mountPath: /var/lib/praxis-node
-            - name: node-database
-              mountPath: /run/secrets/praxis-node-postgres
+            - name: node-cgroups
+              mountPath: /run/praxis-cgroups
               readOnly: true
             - name: docker
               mountPath: /var/run/docker.sock
@@ -131,14 +129,14 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: node-cgroups
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
         - name: state
           hostPath:
             path: /var/lib/praxis-node
             type: DirectoryOrCreate
-        - name: node-database
-          hostPath:
-            path: {{ required "node.database.credentialsHostDirectory is required" .Values.node.database.credentialsHostDirectory | quote }}
-            type: Directory
         - name: docker
           hostPath:
             path: {{ .Values.node.dockerSocket | quote }}

@@ -69,6 +69,7 @@ target "relay" {
 }
 
 target "runtime" {
+  contexts = { verdent-enterprise = "../verdent-private/verdent-deck/packages/agent-base/artifacts/bin" }
   context = "../praxis-code"
   dockerfile = "deploy/runtime/Containerfile"
   args = {

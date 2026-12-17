@@ -51,9 +51,9 @@ awk -F '|' '
     count[$1]++
   }
   END {
-    expected["praxis-identity"] = 42
-    expected["praxis-control"] = 6
-    expected["praxis-llm-gateway"] = 6
+    expected["praxis-identity"] = 45
+    expected["praxis-control"] = 17
+    expected["praxis-llm-gateway"] = 8
     expected["praxis-secret"] = 10
     expected["praxis-llm-usage"] = 3
     expected["praxis-llm-guard"] = 9
@@ -75,8 +75,8 @@ awk -F '|' '
   }
 ' "$matrix" || fail "matrix structure is invalid"
 
-assert_source_count 7 'mutationManagementPolicy\(' "$projects_dir/praxis-control/backend/internal/httpapi/runtimecontrol/management.go"
-assert_source_count 6 'managementPolicy\("[^"]+", http\.MethodPost' "$projects_dir/praxis-llm-gateway/backend/internal/httpapi/modelgateway/policy.go"
+assert_source_count 18 'mutationManagementPolicy\(' "$projects_dir/praxis-control/backend/internal/httpapi/runtimecontrol/management.go"
+assert_source_count 8 'managementPolicy\("[^"]+", http\.MethodPost' "$projects_dir/praxis-llm-gateway/backend/internal/httpapi/modelgateway/policy.go"
 assert_source_count 10 'managementPolicy\("[^"]+", http\.MethodPost' "$projects_dir/praxis-secret/backend/internal/httpapi/secretvault/policy.go"
 assert_source_count 3 'managementPolicy\("[^"]+", http\.MethodPost' "$projects_dir/praxis-llm-usage/backend/internal/httpapi/usage/management_policy.go"
 assert_source_count 5 'writePolicy\(' "$projects_dir/praxis-monitoring/backend/internal/httpapi/monitoring/policy.go"
@@ -92,6 +92,8 @@ assert_source_count 1 'request\.URL\.Path == MemberManagementBasePath && request
 assert_source_count 1 'kind == "roles" && request\.Method == http\.MethodPost' "$identity_alias_dir/member_alias.go"
 assert_source_range_count 5 serviceAccountTarget serviceAccountSearchQuery 'http\.Method(Post|Put|Patch|Delete)' "$identity_alias_dir/service_account_alias.go"
 assert_source_range_count 6 roleManagementTarget methodAllowed 'http\.Method(Post|Put|Patch|Delete)' "$identity_alias_dir/role_alias.go"
+assert_source_count 1 'r\.Method != http\.MethodPost' "$identity_alias_dir/oidc_discovery.go"
+assert_source_count 1 'r\.Method != http\.MethodPost' "$identity_alias_dir/saml_metadata.go"
 assert_source_range_count 4 ssoManagementTarget validateSSOManagementRequest 'http\.Method(Post|Put|Patch|Delete)' "$identity_alias_dir/sso_alias.go"
 assert_source_range_count 2 accessPolicyManagementTarget validateAccessPolicyRequest 'http\.Method(Post|Put|Patch|Delete)' "$identity_alias_dir/access_policy_alias.go"
 organization_mutations=$(sed -n '/allowed :=/,/if !allowed/p' "$identity_alias_dir/organization_alias.go" | rg -o 'http\.Method(Post|Put|Patch|Delete)' | wc -l | tr -d '[:space:]')
@@ -118,6 +120,6 @@ tail -n +2 "$matrix" | while IFS='|' read -r service route_key method public_rou
 done
 
 route_count=$(awk -F '|' 'NR > 1 && $3 != "N/A" { count++ } END { print count + 0 }' "$matrix")
-[ "$route_count" -eq 80 ] || fail "covered Human management mutation count is $route_count, want 80"
+[ "$route_count" -eq 96 ] || fail "covered Human management mutation count is $route_count, want 96"
 
-printf '%s\n' 'management write route gate: 80 Human routes covered; Node and Relay are explicitly N/A'
+printf '%s\n' 'management write route gate: 96 Human routes covered; Node and Relay are explicitly N/A'

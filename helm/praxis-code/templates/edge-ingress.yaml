@@ -26,6 +26,11 @@ data:
         {{- end }}
       }
 
+      handle_path /scim/v2/* {
+        rewrite * /api/identity-scim/v2{uri}
+        reverse_proxy praxis-identity:31810
+      }
+
       @identityManagement path /api/identity-management/v1/* /api/identity/v1/webauthn/* /api/identity/v1/break-glass/*
       handle @identityManagement {
         reverse_proxy praxis-identity:31810 {
@@ -102,7 +107,7 @@ data:
         }
       }
 
-      @control path /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
+      @control path /api/github/v1/webhook /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
       handle @control {
         reverse_proxy https://praxis-control:31900 {
           header_up -Forwarded

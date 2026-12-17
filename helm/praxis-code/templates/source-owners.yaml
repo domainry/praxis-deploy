@@ -176,6 +176,12 @@ spec:
               value: /run/secrets/praxis-llm-usage/browser-credential
             - name: PRAXIS_LLM_USAGE_DEVELOPMENT
               value: "false"
+            - name: PRAXIS_LLM_USAGE_QUOTA_WEBHOOKS
+              valueFrom:
+                secretKeyRef:
+                  name: praxis-usage-quota-webhooks
+                  key: tenants.json
+                  optional: true
             - name: PRAXIS_LLM_USAGE_MANAGEMENT_ENABLED
               value: "true"
             - name: PRAXIS_LLM_USAGE_MANAGEMENT_ALLOWED_ORIGINS
@@ -303,6 +309,14 @@ spec:
               value: "false"
             - name: PRAXIS_CONTROL_SERVICE_ENDPOINT
               value: {{ required "control.serviceURL is required" .Values.control.serviceURL | quote }}
+            {{- with .Values.secret.githubOAuthSecretName }}
+            - name: PRAXIS_GITHUB_CLIENT_ID
+              valueFrom:
+                secretKeyRef: { name: {{ . | quote }}, key: client-id }
+            - name: PRAXIS_GITHUB_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ . | quote }}, key: client-secret }
+            {{- end }}
             - name: PRAXIS_SECRET_MANAGEMENT_ALLOWED_ORIGINS
               value: {{ required "secret.managementOrigins is required" .Values.secret.managementOrigins | join "," | quote }}
             - name: PRAXIS_SECRET_WORKLOAD_KEY_ID

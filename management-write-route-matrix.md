@@ -6,9 +6,9 @@ This inventory is the release-set source of truth for browser-originated Human m
 
 | Service | Covered write/action routes | Enforcement owner |
 | --- | ---: | --- |
-| `praxis-identity` | 42 | Praxis management policies, Domainry action aliases, and two browser assurance routes backed by the embedded Identity SDK |
-| `praxis-control` | 6 | Praxis Protocol Go `managementhttp` registry |
-| `praxis-llm-gateway` | 6 | Praxis Protocol Go `managementhttp` registry |
+| `praxis-identity` | 45 | Praxis management policies, Domainry action aliases, and two browser assurance routes backed by the embedded Identity SDK |
+| `praxis-control` | 17 | Praxis Protocol Go `managementhttp` registry |
+| `praxis-llm-gateway` | 8 | Praxis Protocol Go `managementhttp` registry |
 | `praxis-secret` | 10 | Praxis Protocol Go `managementhttp` registry; User-private and Tenant-owned scopes stay distinct |
 | `praxis-llm-usage` | 3 | Praxis Protocol Go `managementhttp` registry |
 | `praxis-llm-guard` | 9 | Praxis Protocol Rust/Axum management registry |
@@ -16,7 +16,7 @@ This inventory is the release-set source of truth for browser-originated Human m
 | `praxis-node` | N/A | No Human management route; Node is a Control-managed infrastructure data plane |
 | `praxis-relay` | N/A | No Human management route; Relay accepts purpose-bound ticket data-plane traffic only |
 
-The total is 80 Human management mutation/action routes. The inventory includes `POST` simulations, impact previews, and the assurance challenge and verification endpoints.
+The total is 96 Human management mutation/action routes. The inventory includes `POST` simulations, impact previews, and the assurance challenge and verification endpoints.
 
 ## Identity two-layer ownership
 
@@ -38,3 +38,5 @@ The gate fails when:
 - Node or Relay is represented as a fake Human route instead of the explicit N/A row.
 
 The matrix is a structural Stage A gate. Stage B still executes the positive and negative request fixtures against the real handlers; this file does not substitute for authentication, cross-Tenant, Origin, CSRF, XSS, idempotency, version-conflict, or audit tests.
+
+Directory synchronization uses a dedicated SCIM audience and provisioning grant. The SSO token endpoint checks setup permission and delegates lifecycle operations for this scope alone. The edge routes /scim/v2/* to Identity.
