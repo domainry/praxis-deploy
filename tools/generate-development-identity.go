@@ -222,6 +222,7 @@ func generate(output, tenantID string) error {
 		{TargetID: "llm-guard", Endpoint: "http://guard:31930", Audience: "praxis-llm-guard", NetworkScope: "private_service_development", MetricsEnabled: true},
 		{TargetID: "llm-usage", Endpoint: "http://usage:31941", Audience: "praxis-llm-usage", NetworkScope: "private_service_development", MetricsEnabled: true},
 		{TargetID: "secret", Endpoint: "http://secret:31942", Audience: "praxis-secret", NetworkScope: "private_service_development", MetricsEnabled: true},
+		{TargetID: "monitoring", Endpoint: "http://monitoring:31951", Audience: "praxis-monitoring", NetworkScope: "private_service_development", MetricsEnabled: true},
 	}}, 0o600); err != nil {
 		return err
 	}
@@ -273,6 +274,7 @@ func generate(output, tenantID string) error {
 			{Audience: "praxis-secret", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
 			{Audience: "praxis-llm-usage", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
 			{Audience: "praxis-llm-guard", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
+			{Audience: "praxis-monitoring", Grant: grant{Resource: "monitoring.metrics", Action: "read"}},
 		}},
 	}
 	document := workloadDocument{Workloads: make([]workload, 0, len(specs))}

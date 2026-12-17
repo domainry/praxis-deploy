@@ -1,0 +1,36 @@
+# Continuous Profiling Pilot Configuration (P2-01)
+# Pilot targets:
+#   1. Go service: praxis-llm-gateway (cpu, alloc_space, inuse_space, goroutines, mutex, block)
+#   2. Python inference: praxis-recorder-inference (cpu only - runtime supported types)
+# Toggle: PRAXIS_PROFILING_ENABLED=false disables agent immediately.
+# Fail-open: profiling upload timeout <= 2s, never blocks request path.
+
+server:
+  http_listen_port: 4040
+
+multitenancy_enabled: true
+
+storage:
+  backend: filesystem
+  filesystem:
+    dir: /data/pyroscope
+
+compactor:
+  blocks_retention_period: 168h # 7d retention
+
+limits:
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  max_label_names_per_series: 15
+
+pilot_targets:
+  - service: praxis-llm-gateway
+    runtime: go
+    profiles: [cpu, inuse_space, alloc_space, goroutines, block, mutex]
+    sample_rate_hz: 100
+    fail_open: true
+  - service: praxis-recorder-inference
+    runtime: python
+    profiles: [cpu]
+    sample_rate_hz: 50
+    fail_open: true

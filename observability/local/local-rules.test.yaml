@@ -1,0 +1,184 @@
+rule_files:
+  - local-rules.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # 1. PostgreSQL Down: fire after 30s, recover when pg_up returns to 1
+  - interval: 30s
+    input_series:
+      - series: 'pg_up{job="postgres-exporter"}'
+        values: '1 0 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PraxisPostgreSQLDown
+        exp_alerts: []
+      - eval_time: 1m30s
+        alertname: PraxisPostgreSQLDown
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisPostgreSQLDown
+              severity: critical
+              owner: database
+              service: postgres
+              scope: infrastructure
+              oncall_team: platform-oncall
+              job: postgres-exporter
+            exp_annotations:
+              summary: "PostgreSQL 数据库不可达"
+              description: "postgres-exporter 报告 pg_up == 0，主数据库无法连接。"
+              impact: "所有依赖 PostgreSQL 的控制面、认证、网关和监控状态读写将失败。"
+              first_query: "pg_up == 0"
+              recovery: "pg_up == 1 持续 1m，且业务连接池恢复正常。"
+              runbook_url: "https://docs.praxis.internal/runbooks/postgres-down"
+      - eval_time: 2m30s
+        alertname: PraxisPostgreSQLDown
+        exp_alerts: []
+
+  # 2. PostgreSQL Connections High: div-by-zero safe (max_connections=0 -> clamp_min=1, 0/1=0 no fire),
+  #    and real > 80% fires after 2m then recovers
+  - interval: 30s
+    input_series:
+      - series: 'pg_stat_database_numbackends{datname="praxis"}'
+        values: '0 0 85 85 85 85 85 50 50'
+      - series: 'pg_settings_max_connections'
+        values: '0 0 100 100 100 100 100 100 100'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PraxisPostgreSQLConnectionsHigh
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PraxisPostgreSQLConnectionsHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisPostgreSQLConnectionsHigh
+              severity: warning
+              owner: database
+              service: postgres
+              scope: infrastructure
+              oncall_team: platform-oncall
+            exp_annotations:
+              summary: "PostgreSQL 连接数使用率超过 80%"
+              description: "当前活动连接数接近 max_connections 上限。"
+              impact: "新请求可能出现连接池等待超时或拒绝连接。"
+              first_query: "sum by (datname) (pg_stat_database_numbackends)"
+              recovery: "连接数使用率回落至 70% 以下持续 5m。"
+              runbook_url: "https://docs.praxis.internal/runbooks/postgres-connections"
+      - eval_time: 4m
+        alertname: PraxisPostgreSQLConnectionsHigh
+        exp_alerts: []
+
+  # 3. Host Disk Low: ignores tmpfs/ramfs, fires on ext4 < 15%, recovers >= 15%
+  - interval: 30s
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",fstype="tmpfs",mountpoint="/run"}'
+        values: '0x10'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",fstype="tmpfs",mountpoint="/run"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",fstype="ext4",mountpoint="/data"}'
+        values: '10 10 10 10 10 10 30 30'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",fstype="ext4",mountpoint="/data"}'
+        values: '100 100 100 100 100 100 100 100'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PraxisHostDiskLow
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: PraxisHostDiskLow
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisHostDiskLow
+              severity: warning
+              owner: infrastructure
+              service: host
+              scope: infrastructure
+              oncall_team: platform-oncall
+            exp_annotations:
+              summary: "Node Exporter 可见文件系统可用磁盘低于 15%"
+              description: "挂载的数据或系统分区剩余空间不足 15%。"
+              impact: "继续增长将导致 WAL、Prometheus TSDB、Loki 或容器写入失败。"
+              first_query: 'node_filesystem_avail_bytes{job="node-exporter",fstype!~"tmpfs|ramfs|overlay|squashfs"} / node_filesystem_size_bytes{job="node-exporter",fstype!~"tmpfs|ramfs|overlay|squashfs"}'
+              recovery: "所有受监控分区可用空间恢复至 20% 以上。"
+              runbook_url: "https://docs.praxis.internal/runbooks/host-disk-low"
+      - eval_time: 3m30s
+        alertname: PraxisHostDiskLow
+        exp_alerts: []
+
+  # 4. Blackbox Endpoint Down & S3 Unavailable + Recovery
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{job="blackbox-http",instance="http://praxis-s3:9000/minio/health/live"}'
+        values: '0 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PraxisS3Unavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisS3Unavailable
+              severity: critical
+              owner: storage
+              service: s3
+              scope: infrastructure
+              oncall_team: platform-oncall
+              job: blackbox-http
+              instance: "http://praxis-s3:9000/minio/health/live"
+            exp_annotations:
+              summary: "S3 / MinIO 对象存储健康检查失败"
+              description: "对象存储 live 端点探测失败。"
+              impact: "录音文件、备份、附件上传与下载将失败。"
+              first_query: 'probe_success{job="blackbox-http",instance=~".*praxis-s3.*"}'
+              recovery: "对象存储 live 与 canary 读写校验全部恢复正常。"
+              runbook_url: "https://docs.praxis.internal/runbooks/s3-unavailable"
+      - eval_time: 2m30s
+        alertname: PraxisS3Unavailable
+        exp_alerts: []
+
+  # 5. LLM Gateway Circuit Breaker Degraded & Unavailable + Recovery
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="degraded"}'
+        values: '1 1 1 0 0'
+      - series: 'domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="unavailable"}'
+        values: '0 0 0 1 1 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PraxisLLMGatewayCircuitDegraded
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewayCircuitDegraded
+              severity: warning
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              scope: application
+              oncall_team: app-oncall
+              key: provider_circuit
+              state: degraded
+            exp_annotations:
+              summary: "LLM 网关部分上游模型节点已熔断摘除"
+              description: "部分模型上游连续失败已触发自动摘除，流量已切换至备用节点。"
+              impact: "可用模型容量下降，备用上游负载升高。"
+              first_query: 'domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit"}'
+              recovery: "半开探测成功后熔断器恢复至 available 状态。"
+              runbook_url: "https://docs.praxis.internal/runbooks/llm-circuit-degraded"
+      - eval_time: 2m
+        alertname: PraxisLLMGatewayCircuitUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewayCircuitUnavailable
+              severity: critical
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              scope: application
+              oncall_team: app-oncall
+              key: provider_circuit
+              state: unavailable
+            exp_annotations:
+              summary: "LLM 网关上游熔断器报告不可用"
+              description: "所有配置的上游模型节点均已熔断摘除。"
+              impact: "模型推理请求将直接失败，影响所有 AI 能力。"
+              first_query: 'domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit"}'
+              recovery: "至少一个上游模型节点通过半开探测恢复为 available。"
+              runbook_url: "https://docs.praxis.internal/runbooks/llm-circuit-unavailable"
+      - eval_time: 2m30s
+        alertname: PraxisLLMGatewayCircuitUnavailable
+        exp_alerts: []

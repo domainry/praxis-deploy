@@ -1,0 +1,197 @@
+groups:
+  - name: praxis_infrastructure_alerts
+    rules:
+      - alert: PraxisPostgreSQLDown
+        expr: pg_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          owner: database
+          service: postgres
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "PostgreSQL 数据库不可达"
+          description: "postgres-exporter 报告 pg_up == 0，主数据库无法连接。"
+          impact: "所有依赖 PostgreSQL 的控制面、认证、网关和监控状态读写将失败。"
+          first_query: "pg_up == 0"
+          recovery: "pg_up == 1 持续 1m，且业务连接池恢复正常。"
+          runbook_url: "https://docs.praxis.internal/runbooks/postgres-down"
+      - alert: PraxisPostgreSQLConnectionsHigh
+        expr: sum(pg_stat_database_numbackends) / clamp_min(max(pg_settings_max_connections), 1) > 0.8
+        for: 2m
+        labels:
+          severity: warning
+          owner: database
+          service: postgres
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "PostgreSQL 连接数使用率超过 80%"
+          description: "当前活动连接数接近 max_connections 上限。"
+          impact: "新请求可能出现连接池等待超时或拒绝连接。"
+          first_query: "sum by (datname) (pg_stat_database_numbackends)"
+          recovery: "连接数使用率回落至 70% 以下持续 5m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/postgres-connections"
+      - alert: PraxisPostgreSQLDeadlocks
+        expr: sum(increase(pg_stat_database_deadlocks[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          owner: database
+          service: postgres
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "PostgreSQL 近 5 分钟发生死锁"
+          description: "数据库检测到事务死锁并中止了部分事务。"
+          impact: "受影响写操作返回事务冲突错误并触发重试。"
+          first_query: "increase(pg_stat_database_deadlocks[5m]) > 0"
+          recovery: "连续 10m 内新增死锁数为 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/postgres-deadlocks"
+      - alert: PraxisHostDiskLow
+        expr: min(node_filesystem_avail_bytes{job="node-exporter",fstype!~"tmpfs|ramfs|overlay|squashfs"} / clamp_min(node_filesystem_size_bytes{job="node-exporter",fstype!~"tmpfs|ramfs|overlay|squashfs"}, 1)) < 0.15
+        for: 2m
+        labels:
+          severity: warning
+          owner: infrastructure
+          service: host
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Node Exporter 可见文件系统可用磁盘低于 15%"
+          description: "挂载的数据或系统分区剩余空间不足 15%。"
+          impact: "继续增长将导致 WAL、Prometheus TSDB、Loki 或容器写入失败。"
+          first_query: "node_filesystem_avail_bytes{job=\"node-exporter\",fstype!~\"tmpfs|ramfs|overlay|squashfs\"} / node_filesystem_size_bytes{job=\"node-exporter\",fstype!~\"tmpfs|ramfs|overlay|squashfs\"}"
+          recovery: "所有受监控分区可用空间恢复至 20% 以上。"
+          runbook_url: "https://docs.praxis.internal/runbooks/host-disk-low"
+      - alert: PraxisHostMemoryHigh
+        expr: (1 - node_memory_MemAvailable_bytes / clamp_min(node_memory_MemTotal_bytes, 1)) > 0.85
+        for: 2m
+        labels:
+          severity: warning
+          owner: infrastructure
+          service: host
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Node Exporter 可见内存使用率超过 85%"
+          description: "主机或 Docker VM 可用内存低于 15%。"
+          impact: "可能触发内核 OOM Killer 终止业务或监控容器。"
+          first_query: "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"
+          recovery: "内存使用率回落至 80% 以下持续 5m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/host-memory-high"
+      - alert: PraxisBlackboxEndpointDown
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          owner: infrastructure
+          service: blackbox
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "核心服务端点黑盒拨测失败"
+          description: "Blackbox HTTP 探针连续 1 分钟拨测失败。"
+          impact: "对应服务入口不可达或返回非预期 HTTP 状态码。"
+          first_query: "probe_success{job=\"blackbox-http\"} == 0"
+          recovery: "probe_success{job=\"blackbox-http\"} == 1 持续 2m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/blackbox-endpoint-down"
+      - alert: PraxisBlackboxLatencyHigh
+        expr: probe_duration_seconds{job="blackbox-http"} > 1.0
+        for: 2m
+        labels:
+          severity: warning
+          owner: infrastructure
+          service: blackbox
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "核心服务端点黑盒拨测延迟超过 1s"
+          description: "Blackbox HTTP 探针响应耗时连续 2 分钟超过 1 秒。"
+          impact: "用户请求延迟升高，可能引发上游超时。"
+          first_query: "topk(5, probe_duration_seconds{job=\"blackbox-http\"})"
+          recovery: "所有核心端点拨测延迟回落至 0.5s 以下。"
+          runbook_url: "https://docs.praxis.internal/runbooks/blackbox-latency"
+      - alert: PraxisS3Unavailable
+        expr: probe_success{job="blackbox-http",instance=~".*praxis-s3.*"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          owner: storage
+          service: s3
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "S3 / MinIO 对象存储健康检查失败"
+          description: "对象存储 live 端点探测失败。"
+          impact: "录音文件、备份、附件上传与下载将失败。"
+          first_query: "probe_success{job=\"blackbox-http\",instance=~\".*praxis-s3.*\"}"
+          recovery: "对象存储 live 与 canary 读写校验全部恢复正常。"
+          runbook_url: "https://docs.praxis.internal/runbooks/s3-unavailable"
+  - name: praxis_latest_modules_alerts
+    rules:
+      - alert: PraxisPluginsDown
+        expr: up{job="praxis-plugins"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          owner: plugins
+          service: praxis-plugins
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "Praxis Plugins 服务不可达"
+          description: "Prometheus 无法采集 praxis-plugins /metrics。"
+          impact: "插件治理目录、安装与启用检查不可用。"
+          first_query: "up{job=\"praxis-plugins\"}"
+          recovery: "up{job=\"praxis-plugins\"} == 1 持续 2m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/plugins-down"
+      - alert: PraxisPluginsDatabaseDown
+        expr: praxis_plugins_database_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          owner: plugins
+          service: praxis-plugins
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "Praxis Plugins 数据库连接异常"
+          description: "praxis-plugins 无法访问 PostgreSQL 数据库。"
+          impact: "插件治理元数据读写失败。"
+          first_query: "praxis_plugins_database_up"
+          recovery: "praxis_plugins_database_up == 1 持续 2m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/plugins-db-down"
+      - alert: PraxisLLMGatewayCircuitDegraded
+        expr: domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="degraded"} == 1
+        for: 30s
+        labels:
+          severity: warning
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "LLM 网关部分上游模型节点已熔断摘除"
+          description: "部分模型上游连续失败已触发自动摘除，流量已切换至备用节点。"
+          impact: "可用模型容量下降，备用上游负载升高。"
+          first_query: "domainry_owner_dependency_state{owner=\"llm_gateway\",key=\"provider_circuit\"}"
+          recovery: "半开探测成功后熔断器恢复至 available 状态。"
+          runbook_url: "https://docs.praxis.internal/runbooks/llm-circuit-degraded"
+      - alert: PraxisLLMGatewayCircuitUnavailable
+        expr: domainry_owner_dependency_state{owner="llm_gateway",key="provider_circuit",state="unavailable"} == 1
+        for: 30s
+        labels:
+          severity: critical
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "LLM 网关上游熔断器报告不可用"
+          description: "所有配置的上游模型节点均已熔断摘除。"
+          impact: "模型推理请求将直接失败，影响所有 AI 能力。"
+          first_query: "domainry_owner_dependency_state{owner=\"llm_gateway\",key=\"provider_circuit\"}"
+          recovery: "至少一个上游模型节点通过半开探测恢复为 available。"
+          runbook_url: "https://docs.praxis.internal/runbooks/llm-circuit-unavailable"

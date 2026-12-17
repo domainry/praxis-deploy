@@ -1,0 +1,24 @@
+# Conditional Prometheus Scrape Config for Praxis Recorder (P1-04)
+# Only include when Recorder is enabled in the deployment profile.
+# When Recorder is not installed, do NOT load this file so zero missing-target alerts fire.
+scrape_configs:
+  - job_name: praxis-recorder-runtime
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["verdent-recorder:8083"]
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false
+
+  - job_name: praxis-recorder-inference
+    scheme: http
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/recorder_inference_metrics_token
+    static_configs:
+      - targets: ["inference:8000"]
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false

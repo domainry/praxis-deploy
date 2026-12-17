@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "local": {
+      "description": "Local Docker Compose observability profile",
+      "scrape_interval_seconds": 30,
+      "max_stale_seconds": 90,
+      "allow_silent_receiver": true,
+      "required_jobs": [
+        "prometheus",
+        "alertmanager",
+        "otel-collector",
+        "tempo",
+        "loki",
+        "grafana",
+        "praxis-control",
+        "praxis-console",
+        "praxis-identity",
+        "praxis-llm-gateway",
+        "praxis-secret",
+        "praxis-llm-usage",
+        "praxis-llm-guard",
+        "praxis-monitoring",
+        "postgres-exporter",
+        "node-exporter",
+        "blackbox-http"
+      ],
+      "optional_modules": [
+        "praxis-node",
+        "praxis-relay",
+        "praxis-runtime",
+        "praxis-plugins",
+        "praxis-recorder"
+      ],
+      "required_rule_groups": [
+        "praxis-monitoring-recording",
+        "praxis-monitoring-alerts",
+        "praxis_infrastructure_alerts",
+        "praxis_latest_modules_alerts"
+      ],
+      "required_receivers": [
+        "console"
+      ]
+    },
+    "single-host": {
+      "description": "Enterprise single-host Docker Compose delivery profile",
+      "scrape_interval_seconds": 30,
+      "max_stale_seconds": 90,
+      "allow_silent_receiver": false,
+      "required_jobs": [
+        "prometheus",
+        "alertmanager",
+        "otel-collector",
+        "tempo",
+        "loki",
+        "grafana",
+        "praxis-control",
+        "praxis-console",
+        "praxis-identity",
+        "praxis-llm-gateway",
+        "praxis-secret",
+        "praxis-llm-usage",
+        "praxis-llm-guard",
+        "praxis-monitoring",
+        "postgres-exporter",
+        "node-exporter",
+        "blackbox-http"
+      ],
+      "optional_modules": [
+        "praxis-node",
+        "praxis-relay",
+        "praxis-runtime",
+        "praxis-plugins",
+        "praxis-recorder",
+        "s3-canary"
+      ],
+      "required_rule_groups": [
+        "praxis-monitoring-recording",
+        "praxis-monitoring-alerts",
+        "praxis_infrastructure_alerts",
+        "praxis_latest_modules_alerts"
+      ],
+      "required_receivers": [
+        "platform-oncall"
+      ]
+    },
+    "ha": {
+      "description": "Enterprise Kubernetes HA delivery profile",
+      "scrape_interval_seconds": 30,
+      "max_stale_seconds": 90,
+      "allow_silent_receiver": false,
+      "required_jobs": [
+        "prometheus",
+        "alertmanager",
+        "otel-collector",
+        "tempo",
+        "loki",
+        "grafana",
+        "praxis-control",
+        "praxis-console",
+        "praxis-identity",
+        "praxis-llm-gateway",
+        "praxis-secret",
+        "praxis-llm-usage",
+        "praxis-llm-guard",
+        "praxis-monitoring",
+        "postgres-exporter",
+        "node-exporter",
+        "blackbox-http"
+      ],
+      "optional_modules": [
+        "praxis-node",
+        "praxis-relay",
+        "praxis-runtime",
+        "praxis-plugins",
+        "praxis-recorder",
+        "s3-canary",
+        "pyroscope"
+      ],
+      "required_rule_groups": [
+        "praxis-monitoring-recording",
+        "praxis-monitoring-alerts",
+        "praxis_infrastructure_alerts",
+        "praxis_latest_modules_alerts"
+      ],
+      "required_receivers": [
+        "platform-oncall"
+      ]
+    }
+  }
+}

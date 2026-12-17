@@ -1,5 +1,6 @@
 """Prepare the single-tenant local stack. Run from the deployment checkout."""
 from pathlib import Path
+from prepare_prometheus import inputs, publish
 import json, os, secrets, subprocess
 root = Path(__file__).resolve().parents[2]
 out = root / '.local/observability'
@@ -8,12 +9,10 @@ registry.mkdir(parents=True, exist_ok=True)
 # A small native Linux binary avoids reloading the full macOS bind-mounted service for each probe.
 subprocess.run(['go','build','-trimpath','-ldflags=-s -w','-o',str(out/'ready'),str(root/'observability/local/probe/main.go')],
                env=dict(os.environ,GOOS='linux',CGO_ENABLED='0',GOWORK='off'),check=True)
-(out/'prometheus.yml').write_text((root/'observability/prometheus/prometheus.yml').read_text().rstrip()+'\n'+(root/'observability/local/prometheus-extra.yaml').read_text())
+publish(inputs())
 source=Path(os.environ.get('LOCAL_EDGE_CONFIG',root/'edge/Caddyfile')).read_text()
 snippet=(root/'observability/local/edge.caddy').read_text()
 (out/'Caddyfile').write_text(source.replace(':31800 {',':31800 {\n'+snippet,1))
-rules = Path(os.environ.get("LOCAL_MONITORING_RULES",root.parent/'praxis-monitoring/deploy/observability/prometheus/praxis-monitoring-rules.yaml'))
-(out/'rules.yaml').write_bytes(rules.read_bytes())
 os.umask(0o077)
 profile = {'tenant_id':'tenant-default'}
 for key, extra in [('alerts', {'endpoint':'http://127.0.0.1:9093','network_scope':'loopback_development'}),

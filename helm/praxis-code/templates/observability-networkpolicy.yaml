@@ -1,0 +1,65 @@
+{{- if and .Values.observabilityHA .Values.observabilityHA.networkPolicies .Values.observabilityHA.networkPolicies.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-observability-isolation
+  labels:
+    app.kubernetes.io/part-of: praxis-observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: praxis-observability
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: praxis-observability
+        - podSelector:
+            matchLabels:
+              app: praxis-monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
+        - protocol: TCP
+          port: 9093
+        - protocol: TCP
+          port: 3100
+        - protocol: TCP
+          port: 3200
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              praxis.metrics/scrape: "true"
+      ports:
+        - protocol: TCP
+          port: 31800
+        - protocol: TCP
+          port: 31810
+        - protocol: TCP
+          port: 31900
+        - protocol: TCP
+          port: 31930
+        - protocol: TCP
+          port: 31940
+        - protocol: TCP
+          port: 31941
+        - protocol: TCP
+          port: 31942
+        - protocol: TCP
+          port: 31951
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 443
+{{- end }}

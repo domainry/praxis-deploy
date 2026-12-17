@@ -97,3 +97,15 @@ scrape_configs:
     follow_redirects: false
     enable_http2: false
     proxy_from_environment: false
+
+  - job_name: praxis-monitoring
+    scheme: http
+    metrics_path: /metrics
+    static_configs:
+      - targets: [monitoring:31951]
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/praxis-prometheus-scrapes/monitoring.token
+    follow_redirects: false
+    enable_http2: false
+    proxy_from_environment: false

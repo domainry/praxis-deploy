@@ -266,6 +266,11 @@ monitoring:
       audience: praxis-llm-guard
       networkScope: public
       metricsEnabled: true
+    - targetID: monitoring
+      endpoint: https://monitoring.example.com
+      audience: praxis-monitoring
+      networkScope: public
+      metricsEnabled: true
 
 model:
   image: ghcr.io/domainry/praxis-llm-gateway:0.1.4@sha256:a7834d9f78ad00b87064766a286f707ce4097f0960314fae14bc8a05423a7d79

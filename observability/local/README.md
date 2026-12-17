@@ -53,3 +53,15 @@ python3 tools/publish-local-console.py verify
 发布器从当前目录清单读取模块列表，使用各服务构建产物生成带 SHA-256 的独立地址并重新签名。它先通过本地网关验证所有模块，再替换文件并重建 Console。启动失败或容器挂载、网关校验失败时会尝试恢复上一版。已发布的模块文件保留给打开中的页面，开发环境会随构建次数增加占用磁盘。
 
 仅在组合部署脚本中使用 `package` 子命令。它只准备并校验发布文件，调用方还需重建 Console 后运行 `verify`。同版本更新无需改 Caddy 路由或手动复制 JS。
+
+## Prometheus 本地配置发布与恢复
+
+日常只修改仓库中的 [基础采集配置](../prometheus/prometheus.yml)、[本地采集配置](prometheus-extra.yaml)、[本地规则](local-rules.yaml) 和相邻 praxis-monitoring 仓库的 deploy/observability/prometheus/praxis-monitoring-rules.yaml。禁止直接编辑 .local 生成物。完整 prepare.py 也会调用同一发布流程。
+
+仅更新 Prometheus 时，在 praxis-deploy 根目录运行 `python3 observability/local/prepare_prometheus.py`。需要 Docker、Go 和支持 !override 的 Compose。promtool 使用固定摘要的 Prometheus 3.17.0 镜像。配置语法、两份规则校验和 Linux 启动程序编译都成功后，脚本才原子切换 .local/observability/prometheus 链接。生成阶段不读取凭据，真实凭据与目标可用性由运行验收确认。
+
+沿用现有项目、镜像、环境文件和所有 Compose 覆盖参数，执行 `up -d --no-deps --force-recreate prometheus`。目录挂载须重建容器才能可靠切换，保留原数据卷。不要单独用本文件另起项目。若校验失败，修正源文件重试。若发布后启动失败，恢复上一版受控源文件再生成和重建。旧目录保留供排查，确认没有容器引用后再清理。
+
+容器启动和健康检查都会核对三份 YAML 的 SHA-256，健康检查还要求 API 返回采集目标、规则组和 Alertmanager。等待两个采集周期后，从内部网络核对 /api/v1/targets、/api/v1/rules、/api/v1/alertmanagers 和 probe_success。容器 healthy 不保证每个业务目标都健康。回归命令为 `python3 -B observability/local/test_prepare_prometheus.py`，需要本地 praxis-prometheus:local-clock 镜像。测试故意提交错误 YAML，最终应显示 OK。
+
+详见 [事故复盘及监控 TODO](../../PRAXIS_OBSERVABILITY_TODO.md)。

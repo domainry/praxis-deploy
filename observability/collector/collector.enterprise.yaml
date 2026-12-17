@@ -1,0 +1,87 @@
+# Enterprise OTel Collector Config with Tail-Sampling Pilot & TraceID Load Balancing (P1-06)
+# Requires otel/opentelemetry-collector-contrib build.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 1024
+    spike_limit_mib: 256
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 500
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: keep-http-5xx
+        type: numeric_attribute
+        numeric_attribute:
+          key: http.response.status_code
+          min_value: 500
+          max_value: 599
+      - name: keep-slow-requests
+        type: latency
+        latency:
+          threshold_ms: 2000
+      - name: baseline-probabilistic
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+  batch:
+    timeout: 2s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+exporters:
+  loadbalancing/traceid:
+    routing_key: traceID
+    protocol:
+      otlp:
+        tls:
+          insecure: false
+    resolver:
+      dns:
+        hostname: otel-collector-sampling.praxis-monitoring.svc.cluster.local
+        port: 4317
+  otlp/tempo:
+    endpoint: tempo-distributor.praxis-monitoring.svc.cluster.local:4317
+    retry_on_failure:
+      enabled: true
+      initial_interval: 2s
+      max_interval: 30s
+      max_elapsed_time: 120s
+    sending_queue:
+      enabled: true
+      num_consumers: 8
+      queue_size: 2000
+  otlphttp/loki:
+    endpoint: https://loki-gateway.praxis-monitoring.svc.cluster.local/otlp
+    retry_on_failure:
+      enabled: true
+      initial_interval: 2s
+      max_interval: 30s
+      max_elapsed_time: 120s
+    sending_queue:
+      enabled: true
+      num_consumers: 8
+      queue_size: 2000
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      exporters: [otlp/tempo]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]

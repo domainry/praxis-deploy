@@ -1,0 +1,88 @@
+rule_files:
+  - p1-extended-rules.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # P1-01: Lock wait > 10s fires after 1m and recovers
+  - interval: 30s
+    input_series:
+      - series: 'pg_praxis_lock_waits_max_wait_seconds{datname="praxis",service="praxis-control"}'
+        values: '0 15 15 15 15 0 0'
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: PraxisPostgreSQLLockWaitHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisPostgreSQLLockWaitHigh
+              severity: warning
+              owner: database
+              service: postgres
+              scope: infrastructure
+              oncall_team: platform-oncall
+              datname: praxis
+            exp_annotations:
+              summary: "PostgreSQL 锁等待超过 10 秒"
+              impact: "受阻塞服务的数据库写请求排队超时。"
+              first_query: "max by (datname, service) (pg_praxis_lock_waits_max_wait_seconds)"
+              recovery: "锁等待时长回落至 2 秒以下持续 2m。"
+              runbook_url: "https://docs.praxis.internal/runbooks/postgres-lock-waits"
+      - eval_time: 3m
+        alertname: PraxisPostgreSQLLockWaitHigh
+        exp_alerts: []
+
+  # P1-03: S3 Canary failed fires after 1m and recovers
+  - interval: 30s
+    input_series:
+      - series: 'praxis_s3_canary_up'
+        values: '1 0 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: PraxisS3CanaryFailed
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisS3CanaryFailed
+              severity: critical
+              owner: storage
+              service: s3
+              scope: infrastructure
+              oncall_team: platform-oncall
+            exp_annotations:
+              summary: "对象存储隔离前缀 Canary 读写校验失败"
+              impact: "即使 /live 正常，对象存储读/写/删除或校验已受损。"
+              first_query: "praxis_s3_canary_failure_total"
+              recovery: "praxis_s3_canary_up == 1 持续 2m 且无残留对象。"
+              runbook_url: "https://docs.praxis.internal/runbooks/s3-canary-failed"
+      - eval_time: 3m
+        alertname: PraxisS3CanaryFailed
+        exp_alerts: []
+
+  # P1-05: Async Queue Stall distinguishes active peak (backlog>0, rate>0 -> NO fire) from stalled (backlog>0, rate==0 -> FIRES)
+  - interval: 30s
+    input_series:
+      - series: 'praxis_queue_backlog{queue="guard_review"}'
+        values: '50x12'
+      - series: 'praxis_queue_completed_total{queue="guard_review"}'
+        values: '10 20 30 40 50 60 70 80 90 100 110 120'
+      - series: 'praxis_queue_backlog{queue="usage_settlement"}'
+        values: '25x12'
+      - series: 'praxis_queue_completed_total{queue="usage_settlement"}'
+        values: '100x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PraxisAsyncQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisAsyncQueueStalled
+              severity: critical
+              owner: platform
+              service: queue
+              scope: application
+              oncall_team: app-oncall
+              queue: usage_settlement
+            exp_annotations:
+              summary: "异步队列有积压但吞吐为零（消费者停滞）"
+              impact: "队列任务无法推进，不同于有吞吐的高峰积压。"
+              first_query: "praxis_queue_backlog"
+              recovery: "消费者恢复处理且 rate(praxis_queue_completed_total[5m]) > 0。"
+              runbook_url: "https://docs.praxis.internal/runbooks/async-queue-stalled"

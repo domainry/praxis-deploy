@@ -1,0 +1,111 @@
+# Praxis Unified Observability Signal Contracts (Section 6)
+# Shared single source of truth for Dashboards, Alerts, Watchdog, and AI Diagnosis.
+schema_version: 1
+signals:
+  - name: pg_praxis_lock_waits_max_wait_seconds
+    owner: database
+    unit: seconds
+    type: gauge
+    allowed_labels: [datname, service, wait_event_type]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: pg_praxis_long_transactions_max_xact_age_seconds
+    owner: database
+    unit: seconds
+    type: gauge
+    allowed_labels: [datname, service, state]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: pg_praxis_rollback_ratio_rollback_ratio
+    owner: database
+    unit: ratio
+    type: gauge
+    allowed_labels: [datname]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: praxis_storage_avail_bytes
+    owner: infrastructure
+    unit: bytes
+    type: gauge
+    allowed_labels: [source, target]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: praxis_storage_inodes_free
+    owner: infrastructure
+    unit: count
+    type: gauge
+    allowed_labels: [source, target]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: praxis_s3_canary_up
+    owner: storage
+    unit: boolean
+    type: gauge
+    allowed_labels: []
+    retention: 30d
+    missing_semantics: stale_after_300s_alert
+    tenant_scope: installation
+
+  - name: praxis_s3_canary_stage_duration_seconds
+    owner: storage
+    unit: seconds
+    type: gauge
+    allowed_labels: [stage]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: recorder_inference_requests_total
+    owner: recorder
+    unit: requests
+    type: counter
+    allowed_labels: [operation, outcome]
+    retention: 30d
+    missing_semantics: optional_module_no_alert_when_disabled
+    tenant_scope: installation
+
+  - name: recorder_inference_processing_duration_seconds
+    owner: recorder
+    unit: seconds
+    type: histogram
+    allowed_labels: [operation, le]
+    retention: 30d
+    missing_semantics: optional_module_show_sample_count_when_low_traffic
+    tenant_scope: installation
+
+  - name: praxis:slo:error_ratio:5m
+    owner: platform
+    unit: ratio
+    type: recording
+    allowed_labels: [service]
+    retention: 30d
+    missing_semantics: no_traffic_no_burn_alert
+    tenant_scope: tenant_or_installation
+
+  - name: praxis_queue_backlog
+    owner: platform
+    unit: items
+    type: gauge
+    allowed_labels: [queue]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation
+
+  - name: otelcol_exporter_send_failed_spans_total
+    owner: monitoring
+    unit: spans
+    type: counter
+    allowed_labels: [exporter]
+    retention: 30d
+    missing_semantics: unknown_evidence_never_zero
+    tenant_scope: installation

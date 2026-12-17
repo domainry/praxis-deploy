@@ -174,7 +174,7 @@
     },
     {
       "id": 3,
-      "title": "根分区可用磁盘比例",
+      "title": "可见文件系统最低可用比例",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -189,7 +189,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min(node_filesystem_avail_bytes{job=\"node-exporter\",mountpoint=\"/\"} / clamp_min(node_filesystem_size_bytes{job=\"node-exporter\",mountpoint=\"/\"}, 1))",
+          "expr": "min(node_filesystem_avail_bytes{job=\"node-exporter\",fstype!~\"tmpfs|ramfs|overlay|squashfs\"} / clamp_min(node_filesystem_size_bytes{job=\"node-exporter\",fstype!~\"tmpfs|ramfs|overlay|squashfs\"}, 1))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",

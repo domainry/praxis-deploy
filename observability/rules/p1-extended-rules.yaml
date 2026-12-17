@@ -1,0 +1,211 @@
+groups:
+  # P1-01: Extended PostgreSQL lock waits, long transactions, rollback ratio
+  - name: praxis_p1_postgres_extended
+    rules:
+      - alert: PraxisPostgreSQLLockWaitHigh
+        expr: max by (datname, service) (pg_praxis_lock_waits_max_wait_seconds) > 10
+        for: 1m
+        labels:
+          severity: warning
+          owner: database
+          service: postgres
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "PostgreSQL 锁等待超过 10 秒"
+          impact: "受阻塞服务的数据库写请求排队超时。"
+          first_query: "max by (datname, service) (pg_praxis_lock_waits_max_wait_seconds)"
+          recovery: "锁等待时长回落至 2 秒以下持续 2m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/postgres-lock-waits"
+
+      - alert: PraxisPostgreSQLLongTransaction
+        expr: max by (datname, service) (pg_praxis_long_transactions_max_xact_age_seconds) > 60
+        for: 2m
+        labels:
+          severity: warning
+          owner: database
+          service: postgres
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "PostgreSQL 存在超过 60 秒的长事务"
+          impact: "长事务会阻止 VACUUM 回收并放大表膨胀与锁冲突。"
+          first_query: "max by (datname, service) (pg_praxis_long_transactions_max_xact_age_seconds)"
+          recovery: "长事务提交或回滚后最大事务年龄低于 30 秒。"
+          runbook_url: "https://docs.praxis.internal/runbooks/postgres-long-tx"
+
+      - alert: PraxisPostgreSQLRollbackRatioHigh
+        expr: max by (datname) (pg_praxis_rollback_ratio_rollback_ratio) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+          owner: database
+          service: postgres
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "PostgreSQL 事务回滚率超过 10%"
+          impact: "业务事务频繁冲突或失败回滚。"
+          first_query: "pg_praxis_rollback_ratio_rollback_ratio"
+          recovery: "回滚率恢复至 5% 以下持续 5m。"
+          runbook_url: "https://docs.praxis.internal/runbooks/postgres-rollback-ratio"
+
+  # P1-02: Host / DataDir / Inodes
+  - name: praxis_p1_host_storage
+    rules:
+      - alert: PraxisDataDirDiskLow
+        expr: (praxis_storage_avail_bytes / clamp_min(praxis_storage_size_bytes, 1)) < 0.15
+        for: 2m
+        labels:
+          severity: warning
+          owner: infrastructure
+          service: host
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Praxis 真实数据目录可用空间低于 15%"
+          impact: "工作区、数据库或监控存储可能因满盘中断写入。"
+          first_query: "praxis_storage_avail_bytes / praxis_storage_size_bytes"
+          recovery: "数据目录可用空间恢复至 20% 以上。"
+          runbook_url: "https://docs.praxis.internal/runbooks/data-dir-disk-low"
+
+      - alert: PraxisDataDirInodesLow
+        expr: (praxis_storage_inodes_free / clamp_min(praxis_storage_inodes_total, 1)) < 0.10
+        for: 2m
+        labels:
+          severity: warning
+          owner: infrastructure
+          service: host
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Praxis 数据目录可用 inode 低于 10%"
+          impact: "即使磁盘容量充足也无法创建新文件或容器层。"
+          first_query: "praxis_storage_inodes_free / praxis_storage_inodes_total"
+          recovery: "可用 inode 比例恢复至 15% 以上。"
+          runbook_url: "https://docs.praxis.internal/runbooks/data-dir-inodes-low"
+
+  # P1-03: Object Storage Canary Integrity
+  - name: praxis_p1_s3_canary
+    rules:
+      - alert: PraxisS3CanaryFailed
+        expr: praxis_s3_canary_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          owner: storage
+          service: s3
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "对象存储隔离前缀 Canary 读写校验失败"
+          impact: "即使 /live 正常，对象存储读/写/删除或校验已受损。"
+          first_query: "praxis_s3_canary_failure_total"
+          recovery: "praxis_s3_canary_up == 1 持续 2m 且无残留对象。"
+          runbook_url: "https://docs.praxis.internal/runbooks/s3-canary-failed"
+
+      - alert: PraxisS3CanaryStale
+        expr: (time() - praxis_s3_canary_last_success_timestamp_seconds) > 300
+        for: 1m
+        labels:
+          severity: warning
+          owner: storage
+          service: s3
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "对象存储 Canary 探针超过 5 分钟未更新"
+          impact: "无法确认对象存储读写完整性，探测进程可能已停止。"
+          first_query: "time() - praxis_s3_canary_last_success_timestamp_seconds"
+          recovery: "Canary 恢复定期成功上报。"
+          runbook_url: "https://docs.praxis.internal/runbooks/s3-canary-stale"
+
+  # P1-04: Recorder Specialized Alerts (only fire when Recorder series exist)
+  - name: praxis_p1_recorder
+    rules:
+      - alert: PraxisRecorderInferenceUndelivered
+        expr: sum by (operation) (increase(recorder_inference_requests_total{outcome="undelivered"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          owner: recorder
+          service: praxis-recorder
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "Recorder 推理结果发生 undelivered（客户端断开或写回超时）"
+          impact: "推理已完成但结果未能送达调用方，需重试写回。"
+          first_query: "sum by (operation, outcome) (increase(recorder_inference_requests_total[5m]))"
+          recovery: "连续 10m 内 undelivered 增量为 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/recorder-undelivered"
+
+  # P1-05: Unified SLO Multi-Window Burn Rate & Async Queue Stall
+  - name: praxis_p1_slo_and_queues
+    rules:
+      - record: praxis:slo:error_ratio:5m
+        expr: |
+          sum by (service) (rate(praxis_slo_requests_total{outcome="system_error"}[5m]))
+          /
+          clamp_min(sum by (service) (rate(praxis_slo_requests_total{outcome!="user_canceled"}[5m])), 1e-9)
+
+      - record: praxis:slo:error_ratio:1h
+        expr: |
+          sum by (service) (rate(praxis_slo_requests_total{outcome="system_error"}[1h]))
+          /
+          clamp_min(sum by (service) (rate(praxis_slo_requests_total{outcome!="user_canceled"}[1h])), 1e-9)
+
+      - alert: PraxisSLOFastBurnCritical
+        expr: |
+          praxis:slo:error_ratio:5m > (14.4 * 0.001)
+          and praxis:slo:error_ratio:1h > (14.4 * 0.001)
+          and sum by (service) (rate(praxis_slo_requests_total{outcome!="user_canceled"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+          owner: platform
+          service: slo
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "服务 SLO 错误预算快速消耗（14.4x Burn Rate）"
+          impact: "按当前错误率将在 2 天内耗尽月度 99.9% SLO 错误预算。"
+          first_query: "praxis:slo:error_ratio:5m"
+          recovery: "5m 与 1h 错误率同时回落至 1.44% 以下。"
+          runbook_url: "https://docs.praxis.internal/runbooks/slo-fast-burn"
+
+      - alert: PraxisAsyncQueueStalled
+        expr: |
+          praxis_queue_backlog > 0
+          and rate(praxis_queue_completed_total[5m]) == 0
+        for: 3m
+        labels:
+          severity: critical
+          owner: platform
+          service: queue
+          scope: application
+          oncall_team: app-oncall
+        annotations:
+          summary: "异步队列有积压但吞吐为零（消费者停滞）"
+          impact: "队列任务无法推进，不同于有吞吐的高峰积压。"
+          first_query: "praxis_queue_backlog"
+          recovery: "消费者恢复处理且 rate(praxis_queue_completed_total[5m]) > 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/async-queue-stalled"
+
+  # P1-06: Telemetry Cost, Budget & Collector Degradation
+  - name: praxis_p1_telemetry_cost
+    rules:
+      - alert: PraxisCollectorDroppedSpans
+        expr: sum(increase(otelcol_exporter_send_failed_spans_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: otel-collector
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "OTel Collector 发生 Span 导出失败/丢弃"
+          impact: "遥测链路降级（业务请求保持非阻塞），部分追踪样本丢失。"
+          first_query: "increase(otelcol_exporter_send_failed_spans_total[5m])"
+          recovery: "后端恢复且 5m 内导出失败增量为 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/collector-dropped-spans"

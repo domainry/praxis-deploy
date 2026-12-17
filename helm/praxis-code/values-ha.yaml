@@ -1,0 +1,63 @@
+# Enterprise High-Availability Observability Values (P2-03)
+# Target RPO / RTO (declared BEFORE replica sizing):
+#   - Metrics (Prometheus): RPO <= 2m, RTO <= 5m -> 2 HA replicas across fault domains with external_labels dedup
+#   - Alerting (Alertmanager): RPO = 0s, RTO <= 1m -> 3-node gossip cluster
+#   - Dashboards (Grafana): RPO <= 5m, RTO <= 3m -> 2 stateless replicas backed by shared PostgreSQL
+#   - Logs & Traces (Loki/Tempo): RPO <= 5m, RTO <= 10m -> S3-backed persistent storage + 30d retention
+
+observabilityHA:
+  enabled: true
+  rpoSeconds: 120
+  rtoSeconds: 300
+  multiTenantIsolation: true
+  networkPolicies:
+    enabled: true
+    restrictScrapeEgress: true
+    restrictQueryIngress: true
+    restrictNotificationEgress: true
+
+  prometheus:
+    replicas: 2
+    image: ghcr.io/domainry/praxis-prometheus:0.1.4@sha256:300e69ba0b73755e224f3b5901c872f9788699a84a23e7507e48eebb7b5488e4
+    retentionTime: 30d
+    retentionSize: 50GB
+    storageClassName: fast-ssd
+    storageSize: 100Gi
+    podAntiAffinity: required
+    externalLabels:
+      cluster: praxis-prod
+      replica: "$(POD_NAME)"
+    tls:
+      enabled: true
+      caConfigMap: praxis-observability-ca
+
+  alertmanager:
+    replicas: 3
+    image: prom/alertmanager:v0.27.0@sha256:4a6195722767b999a84d3c01e4a0c4e84c5987616f33818f8e3461f6814c612a
+    clusterEnabled: true
+    configSecret: praxis-alertmanager-enterprise-config
+    tls:
+      enabled: true
+      caConfigMap: praxis-observability-ca
+
+  grafana:
+    replicas: 2
+    image: grafana/grafana:11.2.2@sha256:7d3b21c6c6e1c2b8f5a79c3f1d04f8b92e1a6f3d4b8c9a0e1f2d3c4b5a697887
+    sharedDatabaseSecret: praxis-grafana-postgres-dsn
+    disableLocalSingleTenantViewer: true
+    tls:
+      enabled: true
+
+  loki:
+    replicas: 2
+    retentionPeriod: 30d
+    objectStorageSecret: praxis-observability-s3-credentials
+    tls:
+      enabled: true
+
+  tempo:
+    replicas: 2
+    retentionPeriod: 14d
+    objectStorageSecret: praxis-observability-s3-credentials
+    tls:
+      enabled: true

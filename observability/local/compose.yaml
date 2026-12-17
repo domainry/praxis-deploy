@@ -237,10 +237,21 @@ services:
     volumes:
       - ./observability/local/Caddyfile:/etc/caddy/Caddyfile:ro
   prometheus:
-    volumes:
+    entrypoint: ["/etc/prometheus/guard"]
+    healthcheck:
+      <<: *local-ready
+      test: ["CMD", "/etc/prometheus/guard", "health"]
+    volumes: !override
+      - type: bind
+        source: ./.local/observability/prometheus
+        target: /etc/prometheus
+        read_only: true
+        bind:
+          create_host_path: false
+      - prometheus-scrape-credentials:/run/secrets/praxis-prometheus-scrapes:ro
+      - prometheus-data:/prometheus
       - node-scrape:/run/node-scrape:ro
-      - ./.local/observability/rules.yaml:/etc/prometheus/rules/praxis-monitoring-rules.yaml:ro
-      - ./.local/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
 volumes:
   tempo-data:
   loki-data:

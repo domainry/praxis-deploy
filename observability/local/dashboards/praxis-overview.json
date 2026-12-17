@@ -235,7 +235,7 @@
     },
     {
       "id": 4,
-      "title": "宿主机可用磁盘",
+      "title": "可见文件系统最低可用比例",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -250,7 +250,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min(node_filesystem_avail_bytes{mountpoint=\"/\"} / clamp_min(node_filesystem_size_bytes{mountpoint=\"/\"}, 1))",
+          "expr": "min(node_filesystem_avail_bytes{job=\"node-exporter\",fstype!~\"tmpfs|ramfs|overlay|squashfs\"} / clamp_min(node_filesystem_size_bytes{job=\"node-exporter\",fstype!~\"tmpfs|ramfs|overlay|squashfs\"}, 1))",
           "legendFormat": "Disk Free",
           "datasource": {
             "type": "prometheus",
