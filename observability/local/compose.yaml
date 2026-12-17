@@ -252,9 +252,19 @@ services:
       - prometheus-data:/prometheus
       - node-scrape:/run/node-scrape:ro
 
+  alloy:
+    image: grafana/alloy:v1.5.1
+    restart: unless-stopped
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data"]
+    volumes:
+      - ./observability/local/alloy-local.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+
 volumes:
   tempo-data:
   loki-data:
+  alloy-data:
   alertmanager-data:
   grafana-data:
   monitoring-registry:
