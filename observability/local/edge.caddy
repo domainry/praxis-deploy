@@ -29,11 +29,13 @@
   @obsApi path /api/*
   @obsSkip not path /api/*
   request_header @obsApi X-Request-ID {http.request.uuid}
-  header @obsApi X-Request-ID {http.request.uuid}
+  header @obsApi ?X-Request-ID {http.request.uuid}
   log_skip @obsSkip
   log_append @obsApi service_name {obs_service}
   log_append @obsApi request_method {http.request.method}
   log_append @obsApi request_id {http.request.uuid}
+  log_append @obsApi response_request_id {http.response.header.X-Request-Id}
+  log_append @obsApi traceparent {http.response.header.Traceparent}
   log {
     output stdout
     format filter {

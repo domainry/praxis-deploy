@@ -229,12 +229,66 @@ def check_monitoring_native_span_in_tempo():
     print(f"[PASS] 5. Real HTTP request produced native praxis-monitoring SERVER span in Tempo ({trace_id})")
 
 
+def check_untraced_client_single_request_id_roundtrip():
+    """P0-6: Normal client sends NO traceparent; response MUST have exactly ONE X-Request-Id,
+    and that single ID alone must reverse-lookup Edge log + Loki critical log + Tempo trace."""
+    req = urllib.request.Request("http://127.0.0.1:31800/api/project/status")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            status = resp.status
+            req_ids = resp.headers.get_all("X-Request-Id") or []
+    except urllib.error.HTTPError as err:
+        status = err.code
+        req_ids = err.headers.get_all("X-Request-Id") or []
+
+    assert status == 401, f"Expected 401 for untraced /api/project/status, got {status}"
+    assert len(req_ids) == 1, f"Expected EXACTLY 1 X-Request-Id header, got {len(req_ids)}: {req_ids}"
+    single_id = req_ids[0].strip()
+
+    # 1. Reverse-lookup Tempo trace using ONLY the single response X-Request-Id
+    tempo_ok = False
+    for _ in range(12):
+        time.sleep(1)
+        out = run(
+            ["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{single_id}"],
+            check=False,
+        )
+        if out.strip() and "praxis-console" in out:
+            tempo_ok = True
+            break
+    assert tempo_ok, f"Untraced single X-Request-Id {single_id} not found in Tempo"
+
+    # 2. Reverse-lookup Console critical log in Loki using ONLY single_id
+    loki_app_ok = False
+    for _ in range(8):
+        q = urllib.parse.urlencode({"query": f'{{env="local", service_name="praxis-console", priority="critical"}} |= "{single_id}"', "limit": "5"})
+        data = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}"))
+        if data.get("data", {}).get("result"):
+            loki_app_ok = True
+            break
+        time.sleep(1)
+    assert loki_app_ok, f"Untraced single X-Request-Id {single_id} not found in Loki critical app log"
+
+    # 3. Reverse-lookup Caddy stdout edge log in Loki using ONLY single_id
+    loki_edge_ok = False
+    for _ in range(8):
+        q = urllib.parse.urlencode({"query": f'{{env="local", service_name="praxis-edge", source="edge"}} |= "{single_id}"', "limit": "5"})
+        data = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}"))
+        if data.get("data", {}).get("result"):
+            loki_edge_ok = True
+            break
+        time.sleep(1)
+    assert loki_edge_ok, f"Untraced single X-Request-Id {single_id} not found in Caddy stdout edge log"
+    print(f"[PASS] 6. UNTRACED client single X-Request-Id ({single_id}) reverse-looked up across Edge + Loki critical + Tempo")
+
+
 def main():
     check_alloy_zero_runtime_errors()
     check_all_services_otlp_env()
     check_loki_canonical_labels_and_retention()
     check_single_request_loki_tempo_and_edge_correlation()
     check_monitoring_native_span_in_tempo()
+    check_untraced_client_single_request_id_roundtrip()
     print("ALL SINGLE-REQUEST CORRELATED OBSERVABILITY E2E CHECKS PASSED")
 
 

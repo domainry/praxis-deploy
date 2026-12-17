@@ -224,3 +224,55 @@ groups:
           first_query: "increase(otelcol_exporter_send_failed_spans_total[5m])"
           recovery: "后端恢复且 5m 内导出失败增量为 0。"
           runbook_url: "https://docs.praxis.internal/runbooks/collector-dropped-spans"
+
+      - alert: PraxisLogIngestionStalled
+        expr: |
+          max(up{job="loki"}) == 1
+          and sum(rate(loki_distributor_lines_received_total[5m])) == 0
+        for: 5m
+        labels:
+          severity: critical
+          owner: monitoring
+          service: loki
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Loki 连续 5 分钟未收到任何新日志（日志采集断流）"
+          impact: "入口或业务容器日志采集已中断，故障排查将缺失现场日志。"
+          first_query: "sum(rate(loki_distributor_lines_received_total[5m]))"
+          recovery: "Loki 恢复持续接收日志且 5m 速率大于 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/log-ingestion-stalled"
+
+      - alert: PraxisTraceIngestionStalled
+        expr: |
+          max(up{job="otel-collector"}) == 1
+          and sum(rate(otelcol_receiver_accepted_spans_total[10m])) == 0
+        for: 10m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: otel-collector
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "OTel Collector 连续 10 分钟未收到任何 Span（追踪采集断流）"
+          impact: "服务 OTLP 导出可能未开启、配置失效或网络阻断，链路追踪出现盲区。"
+          first_query: "sum(rate(otelcol_receiver_accepted_spans_total[10m]))"
+          recovery: "Collector 恢复接收业务服务 Span 且 10m 速率大于 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/trace-ingestion-stalled"
+
+      - alert: PraxisAlloyDroppedLogEntries
+        expr: sum(increase(loki_write_dropped_entries_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: alloy
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Grafana Alloy 发生日志写入丢弃"
+          impact: "Loki 写入压力过大或限流触发，部分日志未能入库。"
+          first_query: "sum(increase(loki_write_dropped_entries_total[5m]))"
+          recovery: "连续 5m 内丢弃条数归零。"
+          runbook_url: "https://docs.praxis.internal/runbooks/alloy-dropped-logs"
