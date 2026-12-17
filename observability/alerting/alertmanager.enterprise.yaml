@@ -51,22 +51,22 @@ inhibit_rules:
       - alertname = "PraxisPostgreSQLDown"
     target_matchers:
       - alertname =~ "PraxisPostgreSQLConnectionsHigh|PraxisPostgreSQLDeadlocks|PraxisPluginsDatabaseDown"
-    equal: []
+    equal: [tenant_id, cluster, environment]
   - source_matchers:
       - alertname = "PraxisPluginsDown"
     target_matchers:
       - alertname = "PraxisPluginsDatabaseDown"
-    equal: [service]
+    equal: [tenant_id, cluster, environment, service]
   - source_matchers:
       - alertname = "PraxisLLMGatewayCircuitUnavailable"
     target_matchers:
       - alertname = "PraxisLLMGatewayCircuitDegraded"
-    equal: [owner]
+    equal: [tenant_id, cluster, environment, owner]
   - source_matchers:
       - severity = "critical"
     target_matchers:
       - severity = "warning"
-    equal: [alertname, service]
+    equal: [tenant_id, cluster, environment, alertname, service]
 
 receivers:
   - name: platform-oncall

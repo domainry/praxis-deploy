@@ -353,6 +353,58 @@ def check_all_seven_go_services_export_live_tempo_spans():
     print(f"[PASS] 8. All {len(endpoints)}/{len(endpoints)} core Go services exported native SERVER spans to Tempo")
 
 
+def check_t02_t03_l02_m01_strict():
+    """T02 + T03 + L02 + M01: Verify zero phantom span_id on Control, route :id normalization,
+    structured app log in Loki with matching span_id, and 31/31 Prometheus targets UP."""
+    tid = secrets.token_hex(16)
+    sid = secrets.token_hex(8)
+    req = urllib.request.Request(
+        "http://127.0.0.1:31800/api/control-management/v1/runtimes/rt_1234567890abcdef",
+        headers={"traceparent": f"00-{tid}-{sid}-01"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            hdrs = {k.lower(): v for k, v in r.headers.items()}
+    except urllib.error.HTTPError as e:
+        hdrs = {k.lower(): v for k, v in e.headers.items()}
+    resp_tp = hdrs.get("traceparent", "")
+    parts = resp_tp.split("-")
+    assert len(parts) == 4 and parts[1] == tid, f"Invalid Control traceparent: {resp_tp}"
+    resp_span_id = parts[2]
+
+    span_ids, span_names = [], []
+    for _ in range(10):
+        out = run(["docker", "exec", "praxis-v014-loki-1", "wget", "-qO-", f"http://tempo:3200/api/traces/{tid}"], check=False)
+        if out.strip():
+            doc = json.loads(out)
+            span_ids = [decode_id_hex(sp.get("spanId", "")) for b in doc.get("batches", []) for ss in b.get("scopeSpans", []) for sp in ss.get("spans", [])]
+            span_names = [sp.get("name", "") for b in doc.get("batches", []) for ss in b.get("scopeSpans", []) for sp in ss.get("spans", [])]
+            if resp_span_id in span_ids:
+                break
+        time.sleep(1)
+    assert resp_span_id in span_ids, f"T02 phantom span_id {resp_span_id} not in Tempo {span_ids}"
+    assert any(":id" in n and "rt_1234567890abcdef" not in n for n in span_names), f"T03 route not normalized: {span_names}"
+
+    loki_ok = False
+    for _ in range(8):
+        q = urllib.parse.urlencode({"query": f'{{env="local", service_name="praxis-control"}} |= "{tid}"', "limit": "5"})
+        res = json.loads(docker_wget("praxis-v014-loki-1", f"http://127.0.0.1:3100/loki/api/v1/query_range?{q}"))
+        for stream in res.get("data", {}).get("result", []):
+            for _, line in stream.get("values", []):
+                if resp_span_id in line and ":id" in line:
+                    loki_ok = True
+                    break
+        if loki_ok:
+            break
+        time.sleep(1)
+    assert loki_ok, f"L02 praxis-control app log with span_id={resp_span_id} not found in Loki"
+
+    targets = json.loads(docker_wget("praxis-v014-loki-1", "http://prometheus:9090/api/v1/targets"))["data"]["activeTargets"]
+    down = [t["labels"].get("job") for t in targets if t["health"] != "up"]
+    assert not down, f"M01 Prometheus targets not 100% UP, down={down}"
+    print(f"[PASS] 9. T02 zero-orphan + T03 :id route + L02 Control app log + M01 {len(targets)}/{len(targets)} Prometheus targets UP")
+
+
 def main():
     check_alloy_zero_runtime_errors()
     check_all_services_otlp_env()
@@ -362,7 +414,8 @@ def main():
     check_untraced_client_single_request_id_roundtrip()
     check_live_prometheus_stall_alerts_alloy_and_loopback()
     check_all_seven_go_services_export_live_tempo_spans()
-    print("ALL 8/8 REAL-TRAFFIC OBSERVABILITY E2E CHECKS PASSED")
+    check_t02_t03_l02_m01_strict()
+    print("ALL 9/9 REAL-TRAFFIC OBSERVABILITY E2E CHECKS PASSED")
 
 
 if __name__ == "__main__":

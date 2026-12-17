@@ -272,6 +272,9 @@ services:
     restart: unless-stopped
     volumes:
       - ./observability/local/Caddyfile:/etc/caddy/Caddyfile:ro
+  prometheus-scrape-credentials:
+    volumes:
+      - ./.local/console-acceptance/bin/monitoring:/usr/local/bin/praxis-prometheus-scraper:ro
   prometheus:
     entrypoint: ["/etc/prometheus/guard"]
     healthcheck:
