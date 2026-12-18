@@ -400,10 +400,10 @@ groups:
           runbook_url: "https://docs.praxis.internal/runbooks/alloy-ratelimit-dropped"
       - alert: PraxisCoreServiceTraceFlowStopped
         expr: |
-          label_replace(absent(traces_spanmetrics_calls_total{service="praxis-console"}), "missing_service", "praxis-console", "", "")
-          or label_replace(absent(traces_spanmetrics_calls_total{service="praxis-identity"}), "missing_service", "praxis-identity", "", "")
-          or label_replace(absent(traces_spanmetrics_calls_total{service="praxis-monitoring"}), "missing_service", "praxis-monitoring", "", "")
-          or label_replace(absent(traces_spanmetrics_calls_total{service="praxis-control"}), "missing_service", "praxis-control", "", "")
+          label_replace((sum(increase(traces_spanmetrics_calls_total{service="praxis-console"}[10m])) == 0) or absent(traces_spanmetrics_calls_total{service="praxis-console"}), "missing_service", "praxis-console", "", "")
+          or label_replace((sum(increase(traces_spanmetrics_calls_total{service="praxis-identity"}[10m])) == 0) or absent(traces_spanmetrics_calls_total{service="praxis-identity"}), "missing_service", "praxis-identity", "", "")
+          or label_replace((sum(increase(traces_spanmetrics_calls_total{service="praxis-monitoring"}[10m])) == 0) or absent(traces_spanmetrics_calls_total{service="praxis-monitoring"}), "missing_service", "praxis-monitoring", "", "")
+          or label_replace((sum(increase(traces_spanmetrics_calls_total{service="praxis-control"}[10m])) == 0) or absent(traces_spanmetrics_calls_total{service="praxis-control"}), "missing_service", "praxis-control", "", "")
         for: 5m
         labels:
           severity: warning

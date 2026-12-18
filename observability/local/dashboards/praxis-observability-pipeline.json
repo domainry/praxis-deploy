@@ -839,7 +839,7 @@
         {
           "refId": "A",
           "expr": "sum(rate(loki_write_sent_entries_total[5m]))",
-          "legendFormat": "accepted_logs/s",
+          "legendFormat": "alloy_sent_entries/s",
           "datasource": {
             "type": "prometheus",
             "uid": "praxis_prometheus"
@@ -848,7 +848,7 @@
         {
           "refId": "B",
           "expr": "sum(rate(loki_write_dropped_entries_total[5m]))",
-          "legendFormat": "sent_logs/s",
+          "legendFormat": "alloy_write_dropped_entries/s",
           "datasource": {
             "type": "prometheus",
             "uid": "praxis_prometheus"
@@ -857,7 +857,7 @@
         {
           "refId": "C",
           "expr": "sum(rate(loki_process_dropped_lines_total[5m]))",
-          "legendFormat": "failed_logs/s",
+          "legendFormat": "alloy_process_dropped_lines/s",
           "datasource": {
             "type": "prometheus",
             "uid": "praxis_prometheus"

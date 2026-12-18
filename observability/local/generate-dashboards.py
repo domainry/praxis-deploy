@@ -419,7 +419,7 @@ d06 = make_dash(
         row(602, "三、OTel Collector 吞吐、队列与丢弃", 12),
         ts_panel(9, "OTel Collector Exporter 队列利用率", 0, 13, 12, 7, [t_prom("otelcol_exporter_queue_size / clamp_min(otelcol_exporter_queue_capacity, 1)", "{{exporter}}")], unit="percentunit", min_val=0, max_val=1, th=thresholds([(None, "green"), (0.7, "orange"), (0.9, "red")])),
         ts_panel(10, "OTel Span 发送成功 vs 失败速率", 12, 13, 12, 7, [t_prom("sum(rate(otelcol_exporter_sent_spans_total[5m]))", "sent_spans/s", "A"), t_prom("sum(rate(otelcol_exporter_send_failed_spans_total[5m]))", "failed_spans/s", "B")], unit="ops"),
-        ts_panel(11, "OTel Log 接收 vs 发送 vs 失败速率", 0, 20, 12, 7, [t_prom("sum(rate(loki_write_sent_entries_total[5m]))", "accepted_logs/s", "A"), t_prom("sum(rate(loki_write_dropped_entries_total[5m]))", "sent_logs/s", "B"), t_prom("sum(rate(loki_process_dropped_lines_total[5m]))", "failed_logs/s", "C")], unit="ops"),
+        ts_panel(11, "OTel Log 接收 vs 发送 vs 失败速率", 0, 20, 12, 7, [t_prom("sum(rate(loki_write_sent_entries_total[5m]))", "alloy_sent_entries/s", "A"), t_prom("sum(rate(loki_write_dropped_entries_total[5m]))", "alloy_write_dropped_entries/s", "B"), t_prom("sum(rate(loki_process_dropped_lines_total[5m]))", "alloy_process_dropped_lines/s", "C")], unit="ops"),
         ts_panel(12, "OTel Collector 内存 RSS 与 Heap", 12, 20, 12, 7, [t_prom("otelcol_process_memory_rss_bytes", "rss", "A"), t_prom("otelcol_process_runtime_heap_alloc_bytes", "heap_alloc", "B")], unit="bytes"),
 
         row(603, "四、Tempo 链路摄取与丢弃监控", 27),

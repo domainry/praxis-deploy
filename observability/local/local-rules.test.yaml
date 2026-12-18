@@ -209,3 +209,33 @@ tests:
       - eval_time: 14m
         alertname: PraxisAlloyRateLimitDroppedLines
         exp_alerts: []
+
+  # 15: Single core service stopping trace emission (frozen counter while other services keep growing) must fire
+  - interval: 1m
+    input_series:
+      - series: 'traces_spanmetrics_calls_total{service="praxis-console"}'
+        values: '165x20'
+      - series: 'traces_spanmetrics_calls_total{service="praxis-identity"}'
+        values: '10+10x20'
+      - series: 'traces_spanmetrics_calls_total{service="praxis-monitoring"}'
+        values: '10+5x20'
+      - series: 'traces_spanmetrics_calls_total{service="praxis-control"}'
+        values: '10+5x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PraxisCoreServiceTraceFlowStopped
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisCoreServiceTraceFlowStopped
+              severity: warning
+              owner: monitoring
+              service: tempo
+              scope: infrastructure
+              oncall_team: platform-oncall
+              missing_service: praxis-console
+            exp_annotations:
+              summary: "核心常驻服务停止向 Tempo 上报 Span"
+              impact: "即使该服务 /metrics 仍可达且全局链路速率正常，该单服务的分布式追踪已中断。"
+              first_query: "sum by (service) (rate(traces_spanmetrics_calls_total[5m]))"
+              recovery: "对应核心服务恢复向 Tempo 持续产出 Span。"
+              runbook_url: "https://docs.praxis.internal/runbooks/core-service-trace-flow-stopped"
