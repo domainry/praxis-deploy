@@ -132,8 +132,20 @@ def check_prometheus_rules_and_alerts():
         'praxis_node_otlp_export_failed_total',
         'praxis_llm_guard_otlp_spans_dropped_total',
         'praxis_llm_guard_otlp_export_failed_total',
-        'count(praxis_service_otlp_spans_dropped_total) >= 5',
-        'count(praxis_service_otlp_export_failed_total) >= 5',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-control"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-control"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-identity"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-identity"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-console"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-console"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-monitoring"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-monitoring"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-llm-gateway"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-llm-gateway"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-llm-usage"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-llm-usage"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-secret"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-secret"}',
         'praxis:monitoring:collector_delivery_failures_5m',
         'domainry_owner_signal_availability{owner="monitoring",key="identity",availability="available"} == 1',
     ):
@@ -247,6 +259,20 @@ def check_authenticated_200_journey(strict: bool = False) -> str:
                 assert r.status == 200, f"Authenticated {path} expected HTTP 200, got {r.status}"
             assert verify_tempo_span(tid, svc, sid), f"Authenticated {path} missing Tempo span {tid}"
             assert verify_tempo_span(tid, "praxis-identity"), f"Authenticated {path} missing cross-service praxis-identity span {tid}"
+            # Verify no orphan parentSpanId references exist within the multi-service trace
+            with urllib.request.urlopen(f"http://127.0.0.1:3200/api/traces/{tid}", timeout=5) as tr:
+                tdoc = json.loads(tr.read())
+            all_spans = [
+                sp
+                for b in tdoc.get("batches", [])
+                for ss in b.get("scopeSpans", [])
+                for sp in ss.get("spans", [])
+            ]
+            span_ids = {decode_id_hex(sp.get("spanId", "")) for sp in all_spans}
+            for sp in all_spans:
+                pid = decode_id_hex(sp.get("parentSpanId", ""))
+                if pid and pid != sid:
+                    assert pid in span_ids, f"Orphan parentSpanId={pid} in trace {tid} (span={sp.get('name')})"
             assert verify_loki_log("praxis-edge", tid, "standard"), f"Authenticated {path} missing Edge standard log {tid}"
         print("[PASS] 5. Authenticated HTTP 200 business journey verified (Bearer auth + Console -> Identity cross-service Tempo spans + Loki)")
         return "PASS"
