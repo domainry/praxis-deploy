@@ -246,6 +246,7 @@ groups:
         labels:
           severity: critical
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -269,6 +270,7 @@ groups:
         labels:
           severity: critical
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -296,10 +298,12 @@ groups:
         expr: |
           sum by (job, owner) (increase(praxis_node_otlp_spans_dropped_total[5m])) > 0
           or sum by (job, owner) (increase(praxis_llm_guard_otlp_spans_dropped_total[5m])) > 0
+          or sum by (job, service) (increase(praxis_service_otlp_spans_dropped_total[5m])) > 0
         for: 2m
         labels:
           severity: warning
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -312,10 +316,12 @@ groups:
         expr: |
           sum by (job, owner) (increase(praxis_node_otlp_export_failed_total[5m])) > 0
           or sum by (job, owner) (increase(praxis_llm_guard_otlp_export_failed_total[5m])) > 0
+          or sum by (job, service) (increase(praxis_service_otlp_export_failed_total[5m])) > 0
         for: 2m
         labels:
           severity: warning
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -324,3 +330,52 @@ groups:
           first_query: "praxis_node_otlp_export_failed_total or praxis_llm_guard_otlp_export_failed_total"
           recovery: "5m 内导出失败增量为 0。"
           runbook_url: "https://docs.praxis.internal/runbooks/service-otlp-export-failed"
+      - alert: PraxisServiceOTLPMetricsAbsent
+        expr: |
+          absent(praxis_node_otlp_spans_dropped_total)
+          or absent(praxis_node_otlp_export_failed_total)
+          or absent(praxis_llm_guard_otlp_spans_dropped_total)
+          or absent(praxis_llm_guard_otlp_export_failed_total)
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: praxis-observability
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "核心服务 OTLP 丢弃或失败计数器序列缺失"
+          impact: "若运行二进制缺少 OTLP 自监控指标，Span 丢失时将无法被告警发现。"
+          first_query: "{__name__=~\"praxis_(node|llm_guard)_otlp_.*\"}"
+          recovery: "Node 与 Guard 四条 OTLP 计数序列全部恢复上报。"
+          runbook_url: "https://docs.praxis.internal/runbooks/service-otlp-metrics-absent"
+      - alert: PraxisMonitoringCollectorMetricsAbsent
+        expr: absent(praxis:monitoring:collector_delivery_failures_5m)
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: otel-collector
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "OTel Collector 投递失败记录规则无数据"
+          impact: "Collector 拒收或发送失败指标名称不匹配或断采，导致投递失败告警失明。"
+          first_query: "{job=\"otel-collector\",__name__=~\"otelcol_.*(refused|failed).*\"}"
+          recovery: "praxis:monitoring:collector_delivery_failures_5m 持续有值。"
+          runbook_url: "https://docs.praxis.internal/runbooks/collector-metrics-absent"
+      - alert: PraxisAlloyRateLimitDroppedLines
+        expr: sum by (reason) (increase(loki_process_dropped_lines_total{reason="ratelimit_drop_stage"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: alloy
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "Alloy 采集处理阶段发生限流丢弃"
+          impact: "普通日志流量超出限流突发额度被丢弃，需排查突发日志来源（关键错误日志仍走独立 critical 通道）。"
+          first_query: "sum by (reason) (increase(loki_process_dropped_lines_total{reason=\"ratelimit_drop_stage\"}[30m]))"
+          recovery: "连续 5m 内 ratelimit_drop_stage 丢弃增量为 0。"
+          runbook_url: "https://docs.praxis.internal/runbooks/alloy-ratelimit-dropped"

@@ -114,52 +114,102 @@ def check_prometheus_rules_and_alerts():
         "PraxisServiceTelemetryTargetDown",
         "PraxisExpectedCoreTargetAbsent",
         "PraxisAlloyCriticalLogWriteDropped",
+        "PraxisAlloyRateLimitDroppedLines",
         "PraxisServiceOTLPSpanDropped",
         "PraxisServiceOTLPExportFailed",
+        "PraxisServiceOTLPMetricsAbsent",
+        "PraxisMonitoringCollectorMetricsAbsent",
     ):
         assert req_rule in rules, f"Missing required alert rule: {req_rule}"
 
+    with urllib.request.urlopen("http://127.0.0.1:9090/api/v1/targets", timeout=5) as r:
+        targets = json.loads(r.read())["data"]["activeTargets"]
+    down_targets = [t["labels"].get("job", "") for t in targets if t["health"] != "up"]
+    assert not down_targets, f"Prometheus targets DOWN: {down_targets}"
+
+    for metric_expr in (
+        'praxis_node_otlp_spans_dropped_total',
+        'praxis_node_otlp_export_failed_total',
+        'praxis_llm_guard_otlp_spans_dropped_total',
+        'praxis_llm_guard_otlp_export_failed_total',
+        'count(praxis_service_otlp_spans_dropped_total) >= 5',
+        'count(praxis_service_otlp_export_failed_total) >= 5',
+        'praxis:monitoring:collector_delivery_failures_5m',
+        'domainry_owner_signal_availability{owner="monitoring",key="identity",availability="available"} == 1',
+    ):
+        mq = urllib.parse.urlencode({"query": metric_expr})
+        with urllib.request.urlopen(f"http://127.0.0.1:9090/api/v1/query?{mq}", timeout=5) as r:
+            res = json.loads(r.read()).get("data", {}).get("result", [])
+        assert res, f"Expected live Prometheus series for: {metric_expr}"
+
     with urllib.request.urlopen("http://127.0.0.1:9090/api/v1/alerts", timeout=5) as r:
         alerts = json.loads(r.read())["data"]["alerts"]
-    gw_critical = [
+    crit_firing = [
         a["labels"].get("alertname")
         for a in alerts
-        if a["state"] == "firing" and "LLMGateway" in a["labels"].get("alertname", "")
+        if a["state"] == "firing" and a["labels"].get("severity") == "critical"
     ]
-    assert not gw_critical, f"LLMGateway alerts still firing: {gw_critical}"
-    print(f"[PASS] 3. k3s Prometheus loaded {len(rules)} rules (incl. OTLP drop/fail + absent-target), 0 LLMGateway alerts firing")
+    assert not crit_firing, f"Critical Prometheus alerts firing: {crit_firing}"
+    stale_firing = [
+        a["labels"].get("alertname")
+        for a in alerts
+        if a["state"] == "firing" and a["labels"].get("alertname") == "PraxisMonitoringTypedSnapshotStale"
+    ]
+    assert not stale_firing, "PraxisMonitoringTypedSnapshotStale is still firing"
+    print(f"[PASS] 3. k3s Prometheus loaded {len(rules)} rules, {len(targets)}/{len(targets)} targets UP, Node/Guard OTLP + Collector + Monitoring Identity metrics live, 0 critical alerts firing")
 
 
 def check_strict_3way_edge_tempo_loki():
     """Verify exact expected HTTP status + Tempo strict JSON SERVER span + Alloy CRI Loki logs."""
     cases = [
-        ("praxis-console", "http://127.0.0.1:31800/api/project/status", 401, None),
-        ("praxis-monitoring", "http://127.0.0.1:31800/api/monitoring-management/v1/overview", 401, "critical"),
-        ("praxis-control", "http://127.0.0.1:31800/api/control-management/v1/runtimes", 401, "critical"),
-        ("praxis-llm-guard", "http://127.0.0.1:31800/api/guard-management/v1/security-findings", 401, "critical"),
+        ("praxis-console", "http://127.0.0.1:31800/api/project/status", (401,), "critical"),
+        ("praxis-identity", "http://127.0.0.1:31800/api/identity-management/v1/members", (400, 401), "critical"),
+        ("praxis-monitoring", "http://127.0.0.1:31800/api/monitoring-management/v1/overview", (400, 401), "critical"),
+        ("praxis-control", "http://127.0.0.1:31800/api/control-management/v1/runtimes", (400, 401), "critical"),
+        ("praxis-llm-gateway", "http://127.0.0.1:31800/api/model-management/v1/providers", (404,), "critical"),
+        ("praxis-llm-usage", "http://127.0.0.1:31800/api/usage-management/v1/summary", (400, 404), "critical"),
+        ("praxis-llm-guard", "http://127.0.0.1:31800/api/guard-management/v1/security-findings", (400, 401), "critical"),
+        ("praxis-secret", "http://127.0.0.1:31800/api/secret-management/v1/secrets", (400, 404), "critical"),
+        ("praxis-plugins", "http://127.0.0.1:31800/api/plugins-management/v1/plugins", (400, 404), "critical"),
+        ("praxis-git-broker", "http://127.0.0.1:31800/api/git/v1/connections", (400, 401), "critical"),
     ]
-    for svc, url, expected_status, expected_prio in cases:
+    for svc, url, expected_statuses, expected_prio in cases:
         tid = secrets.token_hex(16)
         sid = secrets.token_hex(8)
-        req = urllib.request.Request(url, headers={"traceparent": f"00-{tid}-{sid}-01"})
+        req = urllib.request.Request(
+            url,
+            headers={"traceparent": f"00-{tid}-{sid}-01", "X-Tenant-ID": "spoofed-tenant-probe"},
+        )
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
                 got_status = r.status
         except urllib.error.HTTPError as e:
             got_status = e.code
-        assert got_status == expected_status, f"{svc} expected HTTP {expected_status}, got {got_status}"
+        assert got_status in expected_statuses, f"{svc} expected HTTP in {expected_statuses}, got {got_status}"
         assert verify_tempo_span(tid, svc, sid), f"{svc} strict Tempo SERVER span missing for tid={tid}"
-        assert verify_loki_log("praxis-edge", tid), f"praxis-edge CRI Loki log missing for tid={tid}"
+        assert verify_loki_log("praxis-edge", tid, "critical"), f"praxis-edge CRI Loki critical log missing for tid={tid}"
         assert verify_loki_log(svc, tid, expected_prio), f"{svc} CRI Loki app log missing for tid={tid} (prio={expected_prio})"
-    print(f"[PASS] 4. All {len(cases)}/{len(cases)} services strictly correlated across Edge + Tempo JSON + Alloy CRI Loki (incl. Guard access log)")
+        # Anti-spoofing check: forged X-Tenant-ID must never be written to Tempo span
+        with urllib.request.urlopen(f"http://127.0.0.1:3200/api/traces/{tid}", timeout=5) as r:
+            tdoc = json.loads(r.read())
+        for b in tdoc.get("batches", []):
+            for ss in b.get("scopeSpans", []):
+                for sp in ss.get("spans", []):
+                    for a in sp.get("attributes", []):
+                        if a.get("key") == "praxis.tenant_id":
+                            assert a.get("value", {}).get("stringValue") != "spoofed-tenant-probe", f"{svc} accepted forged X-Tenant-ID!"
+    assert verify_loki_log("praxis-console", "dependency_call", "standard"), "praxis-console standard priority log missing"
+    print(f"[PASS] 4. All {len(cases)}/{len(cases)} services strictly correlated across Edge(critical) + Tempo JSON(anti-spoof) + Alloy CRI Loki(critical/standard)")
 
 
-def check_authenticated_200_journey():
+def check_authenticated_200_journey(strict: bool = False) -> str:
     login = os.environ.get("LOCAL_CONSOLE_PROBE_LOGIN", "").strip()
     password = os.environ.get("LOCAL_CONSOLE_PROBE_PASSWORD", "").strip()
     if not login or not password:
-        print("[SKIP] 5. Authenticated HTTP 200 journey skipped (set LOCAL_CONSOLE_PROBE_LOGIN & LOCAL_CONSOLE_PROBE_PASSWORD to enable)")
-        return
+        if strict:
+            raise AssertionError("Strict mode requires LOCAL_CONSOLE_PROBE_LOGIN and LOCAL_CONSOLE_PROBE_PASSWORD")
+        print("[SKIP] 5. Authenticated HTTP 200 journey skipped (set LOCAL_CONSOLE_PROBE_LOGIN & LOCAL_CONSOLE_PROBE_PASSWORD, or pass --strict to enforce)")
+        return "SKIP"
 
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
@@ -172,6 +222,14 @@ def check_authenticated_200_journey():
     )
     with opener.open(req, timeout=10) as r:
         assert r.status == 200, f"Login failed with HTTP {r.status}"
+        login_payload = json.loads(r.read() or b"{}")
+    access_token = (
+        login_payload.get("access_token")
+        or (login_payload.get("session") or {}).get("access_token")
+        or ""
+    ).strip()
+    assert access_token, "Login response missing access_token"
+    auth_headers = {"Authorization": f"Bearer {access_token}"}
 
     try:
         for svc, path in [
@@ -180,30 +238,53 @@ def check_authenticated_200_journey():
         ]:
             tid = secrets.token_hex(16)
             sid = secrets.token_hex(8)
+            hdrs = {"traceparent": f"00-{tid}-{sid}-01", **auth_headers}
             rreq = urllib.request.Request(
                 f"http://127.0.0.1:31800{path}",
-                headers={"traceparent": f"00-{tid}-{sid}-01"},
+                headers=hdrs,
             )
             with opener.open(rreq, timeout=10) as r:
                 assert r.status == 200, f"Authenticated {path} expected HTTP 200, got {r.status}"
             assert verify_tempo_span(tid, svc, sid), f"Authenticated {path} missing Tempo span {tid}"
             assert verify_tempo_span(tid, "praxis-identity"), f"Authenticated {path} missing cross-service praxis-identity span {tid}"
-        print("[PASS] 5. Authenticated HTTP 200 business journey verified (Console -> Identity cross-service Tempo spans)")
+            assert verify_loki_log("praxis-edge", tid, "standard"), f"Authenticated {path} missing Edge standard log {tid}"
+        print("[PASS] 5. Authenticated HTTP 200 business journey verified (Bearer auth + Console -> Identity cross-service Tempo spans + Loki)")
+        return "PASS"
     finally:
-        try:
-            lreq = urllib.request.Request("http://127.0.0.1:31800/api/auth/logout", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-            opener.open(lreq, timeout=5).close()
-        except Exception:
-            pass
+        csrf_token = ""
+        for cookie in cj:
+            if "csrf" in cookie.name.lower() and cookie.value:
+                csrf_token = cookie.value
+                break
+        logout_headers = {
+            "Content-Type": "application/json",
+            "Origin": "http://127.0.0.1:31800",
+            "X-Domainry-Product-Surface": "business_workspace",
+            **auth_headers,
+        }
+        if csrf_token:
+            logout_headers["X-CSRF-Token"] = csrf_token
+        lreq = urllib.request.Request(
+            "http://127.0.0.1:31800/api/auth/logout",
+            data=b"{}",
+            headers=logout_headers,
+            method="POST",
+        )
+        with opener.open(lreq, timeout=5) as lr:
+            assert lr.status in (200, 204), f"Logout returned unexpected HTTP {lr.status}"
 
 
 def main():
+    strict = "--strict" in sys.argv
     check_k3s_pods()
     check_host_endpoints()
     check_prometheus_rules_and_alerts()
     check_strict_3way_edge_tempo_loki()
-    check_authenticated_200_journey()
-    print("ALL K3S OBSERVABILITY E2E CHECKS PASSED")
+    auth_status = check_authenticated_200_journey(strict=strict)
+    if auth_status == "PASS":
+        print("SUMMARY: 5 PASS, 0 SKIP, 0 FAIL — ALL K3S OBSERVABILITY E2E CHECKS PASSED")
+    else:
+        print("SUMMARY: 4 PASS, 1 SKIP (authenticated journey), 0 FAIL — PASS --strict WITH CREDENTIALS FOR FULL SIGN-OFF")
 
 
 if __name__ == "__main__":

@@ -265,7 +265,7 @@ discovery.relabel "praxis_pods" {
 
   rule {
     source_labels = ["__meta_kubernetes_pod_label_app"]
-    regex         = "(console|control|identity|monitoring|secret|usage|model|guard|git-broker|plugins|edge|assistant|speech-inference|loki|tempo|prometheus|grafana|alertmanager|otel-collector|postgres|s3)"
+    regex         = "(console|control|identity|monitoring|secret|usage|model|guard|git-broker|plugins|edge|node|assistant|speech-inference|loki|tempo|prometheus|grafana|alertmanager|otel-collector|postgres|s3)"
     replacement   = "praxis-$1"
     target_label  = "service_name"
   }
@@ -288,6 +288,13 @@ discovery.relabel "praxis_pods" {
     source_labels = ["__meta_kubernetes_pod_label_app"]
     regex         = "guard"
     replacement   = "praxis-llm-guard"
+    target_label  = "service_name"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    regex         = "relay"
+    replacement   = "praxis-relay"
     target_label  = "service_name"
   }
 
@@ -327,7 +334,7 @@ loki.process "praxis_pipeline" {
 
   stage.template {
     source   = "priority"
-    template = "{{ if or (eq .level \"ERROR\") (eq .level \"WARN\") (eq .level \"FATAL\") (eq .level \"PANIC\") (hasPrefix .http_status \"4\") (hasPrefix .http_status \"5\") (hasPrefix .status \"4\") (hasPrefix .status \"5\") }}critical{{ else }}standard{{ end }}"
+    template = "{{ $lvl := upper (default \"\" .level) }}{{ $hs := printf \"%v\" (default \"\" .http_status) }}{{ $st := printf \"%v\" (default \"\" .status) }}{{ if or (eq $lvl \"ERROR\") (eq $lvl \"WARN\") (eq $lvl \"WARNING\") (eq $lvl \"FATAL\") (eq $lvl \"PANIC\") (hasPrefix \"4\" $hs) (hasPrefix \"5\" $hs) (hasPrefix \"4\" $st) (hasPrefix \"5\" $st) }}critical{{ else }}standard{{ end }}"
   }
 
   stage.labels {
@@ -431,7 +438,7 @@ obs_docs += [
                     "volumes": [
                         {"name": "cfg", "configMap": {"name": "alloy-config"}},
                         {"name": "varlog", "hostPath": {"path": "/var/log/pods"}},
-                        {"name": "data", "emptyDir": {}},
+                        {"name": "data", "hostPath": {"path": "/private/tmp/praxis-v014-e2e/k3s-state/alloy-data"}},
                     ],
                 },
             },
