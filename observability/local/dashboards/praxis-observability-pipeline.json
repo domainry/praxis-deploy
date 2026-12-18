@@ -838,7 +838,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(otelcol_receiver_accepted_log_records_total[5m]))",
+          "expr": "sum(rate(loki_write_sent_entries_total[5m]))",
           "legendFormat": "accepted_logs/s",
           "datasource": {
             "type": "prometheus",
@@ -847,7 +847,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(rate(otelcol_exporter_sent_log_records_total[5m]))",
+          "expr": "sum(rate(loki_write_dropped_entries_total[5m]))",
           "legendFormat": "sent_logs/s",
           "datasource": {
             "type": "prometheus",
@@ -856,7 +856,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum(rate(otelcol_exporter_send_failed_log_records_total[5m]))",
+          "expr": "sum(rate(loki_process_dropped_lines_total[5m]))",
           "legendFormat": "failed_logs/s",
           "datasource": {
             "type": "prometheus",

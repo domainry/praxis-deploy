@@ -277,7 +277,9 @@ def check_authenticated_200_journey(strict: bool = False) -> str:
                 if pid and pid != sid:
                     assert pid in span_ids, f"Orphan parentSpanId={pid} in trace {tid} (span={sp.get('name')})"
             assert verify_loki_log("praxis-edge", tid, "standard"), f"Authenticated {path} missing Edge standard log {tid}"
-        print("[PASS] 5. Authenticated HTTP 200 business journey verified (Bearer auth + Console -> Identity cross-service Tempo spans + Loki)")
+            assert verify_loki_log(svc, tid), f"Authenticated {path} missing {svc} app Loki log {tid}"
+            assert verify_loki_log("praxis-identity", tid), f"Authenticated {path} missing praxis-identity app Loki log {tid}"
+        print("[PASS] 5. Authenticated HTTP 200 business journey verified (Bearer auth + Console -> Identity cross-service Tempo spans + Edge/App Loki)")
         return "PASS"
     finally:
         csrf_token = ""

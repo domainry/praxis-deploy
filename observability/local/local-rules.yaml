@@ -400,10 +400,10 @@ groups:
           runbook_url: "https://docs.praxis.internal/runbooks/alloy-ratelimit-dropped"
       - alert: PraxisCoreServiceTraceFlowStopped
         expr: |
-          label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-console"}), "missing_service", "praxis-console", "", "")
-          or label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-identity"}), "missing_service", "praxis-identity", "", "")
-          or label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-monitoring"}), "missing_service", "praxis-monitoring", "", "")
-          or label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-control"}), "missing_service", "praxis-control", "", "")
+          label_replace(absent(traces_spanmetrics_calls_total{service="praxis-console"}), "missing_service", "praxis-console", "", "")
+          or label_replace(absent(traces_spanmetrics_calls_total{service="praxis-identity"}), "missing_service", "praxis-identity", "", "")
+          or label_replace(absent(traces_spanmetrics_calls_total{service="praxis-monitoring"}), "missing_service", "praxis-monitoring", "", "")
+          or label_replace(absent(traces_spanmetrics_calls_total{service="praxis-control"}), "missing_service", "praxis-control", "", "")
         for: 5m
         labels:
           severity: warning
@@ -414,6 +414,6 @@ groups:
         annotations:
           summary: "核心常驻服务停止向 Tempo 上报 Span"
           impact: "即使该服务 /metrics 仍可达且全局链路速率正常，该单服务的分布式追踪已中断。"
-          first_query: "sum by (service_name) (rate(traces_spanmetrics_calls_total[5m]))"
+          first_query: "sum by (service) (rate(traces_spanmetrics_calls_total[5m]))"
           recovery: "对应核心服务恢复向 Tempo 持续产出 Span。"
           runbook_url: "https://docs.praxis.internal/runbooks/core-service-trace-flow-stopped"
