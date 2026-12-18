@@ -86,6 +86,9 @@ def check_k3s_pods():
     for p in items:
         name = p["metadata"]["name"]
         phase = p["status"].get("phase")
+        owners = p["metadata"].get("ownerReferences", [])
+        if phase == "Succeeded" and any(o.get("kind") == "Job" for o in owners):
+            continue
         cs = p["status"].get("containerStatuses", [])
         if phase != "Running" or not cs or not all(c.get("ready") for c in cs):
             not_ready.append(f"{name}({phase})")

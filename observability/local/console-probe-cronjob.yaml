@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: console-synthetic-probe
+  namespace: praxis
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 45
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: probe
+              image: python:3.12-alpine
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "/probe/console_synthetic_probe.py"]
+              env:
+                - name: CONSOLE_PROBE_BASE_URL
+                  value: "http://edge.praxis.svc.cluster.local:31800"
+                - name: LOCAL_CONSOLE_PROBE_LOGIN
+                  valueFrom:
+                    secretKeyRef:
+                      name: console-probe-credentials
+                      key: login
+                - name: LOCAL_CONSOLE_PROBE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: console-probe-credentials
+                      key: password
+              volumeMounts:
+                - name: probe-script
+                  mountPath: /probe
+                  readOnly: true
+          volumes:
+            - name: probe-script
+              configMap:
+                name: console-probe-script
