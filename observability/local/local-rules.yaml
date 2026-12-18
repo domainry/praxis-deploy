@@ -336,6 +336,13 @@ groups:
           or absent(praxis_node_otlp_export_failed_total)
           or absent(praxis_llm_guard_otlp_spans_dropped_total)
           or absent(praxis_llm_guard_otlp_export_failed_total)
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-control"})
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-identity"})
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-console"})
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-monitoring"})
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-gateway"})
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-usage"})
+          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-secret"})
         for: 2m
         labels:
           severity: warning
