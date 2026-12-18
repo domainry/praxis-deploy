@@ -9,6 +9,28 @@ distributor:
 compactor:
   compaction:
     block_retention: 168h
+metrics_generator:
+  registry:
+    external_labels:
+      source: tempo
+      cluster: praxis-local
+  storage:
+    path: /data/generator/wal
+    remote_write:
+      - url: http://prometheus:9090/api/v1/write
+        send_exemplars: true
+  traces_storage:
+    path: /data/generator/traces
+  processor:
+    service_graphs:
+      wait: 5s
+      dimensions:
+        - http.method
+        - service.namespace
+    span_metrics:
+      dimensions:
+        - http.method
+        - http.status_code
 storage:
   trace:
     backend: local
@@ -16,3 +38,9 @@ storage:
       path: /data/wal
     local:
       path: /data/blocks
+overrides:
+  defaults:
+    metrics_generator:
+      processors:
+        - service-graphs
+        - span-metrics

@@ -332,17 +332,17 @@ groups:
           runbook_url: "https://docs.praxis.internal/runbooks/service-otlp-export-failed"
       - alert: PraxisServiceOTLPMetricsAbsent
         expr: |
-          absent(praxis_node_otlp_spans_dropped_total)
-          or absent(praxis_node_otlp_export_failed_total)
-          or absent(praxis_llm_guard_otlp_spans_dropped_total)
-          or absent(praxis_llm_guard_otlp_export_failed_total)
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-control"})
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-identity"})
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-console"})
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-monitoring"})
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-gateway"})
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-usage"})
-          or absent(praxis_service_otlp_spans_dropped_total{service="praxis-secret"})
+          label_replace(absent(praxis_node_otlp_spans_dropped_total), "missing_metric", "praxis_node_otlp_spans_dropped_total", "", "")
+          or label_replace(absent(praxis_node_otlp_export_failed_total), "missing_metric", "praxis_node_otlp_export_failed_total", "", "")
+          or label_replace(absent(praxis_llm_guard_otlp_spans_dropped_total), "missing_metric", "praxis_llm_guard_otlp_spans_dropped_total", "", "")
+          or label_replace(absent(praxis_llm_guard_otlp_export_failed_total), "missing_metric", "praxis_llm_guard_otlp_export_failed_total", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-control"}), "missing_metric", "praxis-control", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-identity"}), "missing_metric", "praxis-identity", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-console"}), "missing_metric", "praxis-console", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-monitoring"}), "missing_metric", "praxis-monitoring", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-gateway"}), "missing_metric", "praxis-llm-gateway", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-usage"}), "missing_metric", "praxis-llm-usage", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-secret"}), "missing_metric", "praxis-secret", "", "")
         for: 2m
         labels:
           severity: warning

@@ -276,12 +276,18 @@ metadata:
 data:
   prometheus.yml: |{{ $prometheusConfig | nindent 4 }}
 ---
+{{- $promReplicas := 1 }}
+{{- if and .Values.observabilityHA .Values.observabilityHA.enabled .Values.observabilityHA.prometheus .Values.observabilityHA.prometheus.replicas }}
+{{- $promReplicas = .Values.observabilityHA.prometheus.replicas }}
+{{- else if .Values.monitoring.prometheus.replicas }}
+{{- $promReplicas = .Values.monitoring.prometheus.replicas }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: praxis-prometheus
 spec:
-  replicas: 1
+  replicas: {{ $promReplicas }}
   strategy:
     type: Recreate
   selector:

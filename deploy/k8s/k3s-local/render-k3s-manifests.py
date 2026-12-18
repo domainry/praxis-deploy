@@ -127,7 +127,27 @@ def build_container(cname, spec, extra_volumes, shared_vols=None):
                 c["volumeMounts"].append({"name": vname, "mountPath": dest, "readOnly": ro})
             else:
                 vname = f"{cname}-vol-{idx}"
-                extra_volumes.append({"name": vname, "emptyDir": {}})
+                stateful_services = {"prometheus", "loki", "tempo", "alertmanager", "grafana", "node", "dind", "postgres", "s3"}
+                if cname == "dind":
+                    safe_dest = dest.strip("/").replace("/", "-") or f"vol-{idx}"
+                    extra_volumes.append({
+                        "name": vname,
+                        "hostPath": {
+                            "path": f"/var/lib/praxis-k3s-data/dind/{safe_dest}",
+                            "type": "DirectoryOrCreate",
+                        },
+                    })
+                elif cname in stateful_services:
+                    safe_dest = dest.strip("/").replace("/", "-") or f"vol-{idx}"
+                    extra_volumes.append({
+                        "name": vname,
+                        "hostPath": {
+                            "path": f"/praxis-deploy/.local/k3s-data/{cname}/{safe_dest}",
+                            "type": "DirectoryOrCreate",
+                        },
+                    })
+                else:
+                    extra_volumes.append({"name": vname, "emptyDir": {}})
                 c["volumeMounts"].append({"name": vname, "mountPath": dest})
     return c
 
@@ -225,6 +245,11 @@ for svc_name, snap_key, ports, svc_type, fsg in [
 ]:
     vols = []
     c = build_container(svc_name, snap[snap_key], vols)
+    if svc_name == "grafana":
+        vols.append({"name": "grafana-dashboards-cfg", "hostPath": {"path": "/praxis-deploy/observability/local/dashboards.yaml"}})
+        vols.append({"name": "grafana-dashboards-dir", "hostPath": {"path": "/praxis-deploy/observability/local/dashboards"}})
+        c["volumeMounts"].append({"name": "grafana-dashboards-cfg", "mountPath": "/etc/grafana/provisioning/dashboards/local.yaml", "readOnly": True})
+        c["volumeMounts"].append({"name": "grafana-dashboards-dir", "mountPath": "/etc/grafana/provisioning/dashboards/praxis", "readOnly": True})
     obs_docs += make_deploy_and_svc(svc_name, [c], vols, ports, svc_type=svc_type, fs_group=fsg)
 
 # Prometheus + prometheus-scrape-credentials sidecar sharing /run/praxis-scrapes <-> /run/secrets/praxis-prometheus-scrapes

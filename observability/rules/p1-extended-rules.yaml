@@ -283,6 +283,7 @@ groups:
         labels:
           severity: critical
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -307,6 +308,7 @@ groups:
         labels:
           severity: critical
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -340,6 +342,7 @@ groups:
         labels:
           severity: warning
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -357,6 +360,7 @@ groups:
         labels:
           severity: warning
           owner: monitoring
+          service: praxis-observability
           scope: infrastructure
           oncall_team: platform-oncall
         annotations:
@@ -365,6 +369,3 @@ groups:
           first_query: "praxis_node_otlp_export_failed_total or praxis_llm_guard_otlp_export_failed_total"
           recovery: "5m 内导出失败增量为 0。"
           runbook_url: "https://docs.praxis.internal/runbooks/service-otlp-export-failed"
-          first_query: "up{job=~\"praxis-.*|alloy|otel-collector|loki|tempo\"} == 0"
-          recovery: "目标恢复 up == 1 持续 1m。"
-          runbook_url: "https://docs.praxis.internal/runbooks/service-telemetry-target-down"

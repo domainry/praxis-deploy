@@ -62,6 +62,7 @@
           - http://usage:31941/live
           - http://secret:31942/live
           - http://plugins:31950/live
+          - http://git-broker:31950/live
           - http://monitoring:31951/live
           - http://praxis-s3:9000/minio/health/live
     relabel_configs:

@@ -102,6 +102,7 @@ tests:
               alertname: PraxisServiceTelemetryTargetDown
               severity: critical
               owner: monitoring
+              service: praxis-observability
               scope: infrastructure
               oncall_team: platform-oncall
               job: praxis-secret
