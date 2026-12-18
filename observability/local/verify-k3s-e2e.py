@@ -149,6 +149,10 @@ def check_prometheus_rules_and_alerts():
         'praxis_service_otlp_export_failed_total{service="praxis-llm-usage"}',
         'praxis_service_otlp_spans_dropped_total{service="praxis-secret"}',
         'praxis_service_otlp_export_failed_total{service="praxis-secret"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-plugins"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-plugins"}',
+        'praxis_service_otlp_spans_dropped_total{service="praxis-git-broker"}',
+        'praxis_service_otlp_export_failed_total{service="praxis-git-broker"}',
         'praxis:monitoring:collector_delivery_failures_5m',
         'domainry_owner_signal_availability{owner="monitoring",key="identity",availability="available"} == 1',
     ):
@@ -279,7 +283,20 @@ def check_authenticated_200_journey(strict: bool = False) -> str:
             assert verify_loki_log("praxis-edge", tid, "standard"), f"Authenticated {path} missing Edge standard log {tid}"
             assert verify_loki_log(svc, tid), f"Authenticated {path} missing {svc} app Loki log {tid}"
             assert verify_loki_log("praxis-identity", tid), f"Authenticated {path} missing praxis-identity app Loki log {tid}"
-        print("[PASS] 5. Authenticated HTTP 200 business journey verified (Bearer auth + Console -> Identity cross-service Tempo spans + Edge/App Loki)")
+            # Verify every SERVER spanId in Console & Identity correlates directly to an app log line in Loki
+            for b in tdoc.get("batches", []):
+                res_attrs = {a["key"]: a["value"] for a in b.get("resource", {}).get("attributes", [])}
+                b_svc = attr_str(res_attrs, "service.name")
+                if b_svc not in (svc, "praxis-identity"):
+                    continue
+                for ss in b.get("scopeSpans", []):
+                    for sp in ss.get("spans", []):
+                        if sp.get("kind") != "SPAN_KIND_SERVER":
+                            continue
+                        sp_id = decode_id_hex(sp.get("spanId", ""))
+                        if sp_id:
+                            assert verify_loki_log(b_svc, sp_id), f"Authenticated {path} {b_svc} spanId={sp_id} missing in app Loki logs"
+        print("[PASS] 5. Authenticated HTTP 200 business journey verified (Bearer auth + Console -> Identity cross-service Tempo spans + Edge/App SpanID Loki)")
         return "PASS"
     finally:
         csrf_token = ""

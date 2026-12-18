@@ -26,7 +26,7 @@ def main() -> int:
 
     outcomes: dict[str, bool] = {}
 
-    # 1. Check login shell & page availability
+    # 1. Check page availability (GET / HTML) and login_shell (shell JS bundle HTTP 200)
     shell_html = ""
     try:
         shell_req = urllib.request.Request(
@@ -35,11 +35,19 @@ def main() -> int:
         )
         with urllib.request.urlopen(shell_req, timeout=10) as r:
             shell_html = r.read().decode("utf-8", errors="replace")
-            ok_shell = r.status == 200 and "<html" in shell_html.lower()
+            outcomes["page_availability"] = r.status == 200 and "<html" in shell_html.lower()
     except Exception:
-        ok_shell = False
-    outcomes["page_availability"] = ok_shell
-    outcomes["login_shell"] = ok_shell
+        outcomes["page_availability"] = False
+
+    shell_js_match = re.search(r'<script[^>]+src="(/assets/[^"]+)"', shell_html)
+    if outcomes["page_availability"] and shell_js_match:
+        try:
+            with urllib.request.urlopen(f"{base_url}{shell_js_match.group(1)}", timeout=10) as r:
+                outcomes["login_shell"] = r.status == 200 and len(r.read(256)) > 0
+        except Exception:
+            outcomes["login_shell"] = False
+    else:
+        outcomes["login_shell"] = False
 
     # 2. Check real login (identity dependency)
     cj = http.cookiejar.CookieJar()
@@ -81,24 +89,20 @@ def main() -> int:
         except Exception:
             outcomes["module_catalog"] = False
 
-        # 4. Check a real module or shell JS asset load
+        # 4. Check a real remote module frontend_entry asset from /api/console/modules (no shell fallback)
         asset_path = ""
         if isinstance(catalog_doc, dict):
             modules = catalog_doc.get("modules") or catalog_doc.get("items") or []
             if isinstance(modules, list):
                 for m in modules:
                     if isinstance(m, dict):
-                        for key in ("entry_url", "entryUrl", "asset_url", "assetUrl", "script_url"):
+                        for key in ("frontend_entry", "entry_url", "entryUrl", "asset_url", "assetUrl", "script_url"):
                             val = m.get(key)
                             if isinstance(val, str) and val.startswith("/"):
                                 asset_path = val
                                 break
                     if asset_path:
                         break
-        if not asset_path:
-            m = re.search(r'<script[^>]+src="(/[^"]+)"', shell_html)
-            if m:
-                asset_path = m.group(1)
 
         if asset_path:
             try:

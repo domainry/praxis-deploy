@@ -350,6 +350,10 @@ groups:
           or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-llm-usage"}), "missing_metric", "praxis-llm-usage:export_failed", "", "")
           or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-secret"}), "missing_metric", "praxis-secret:dropped", "", "")
           or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-secret"}), "missing_metric", "praxis-secret:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-plugins"}), "missing_metric", "praxis-plugins:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-plugins"}), "missing_metric", "praxis-plugins:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-git-broker"}), "missing_metric", "praxis-git-broker:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-git-broker"}), "missing_metric", "praxis-git-broker:export_failed", "", "")
         for: 2m
         labels:
           severity: warning
