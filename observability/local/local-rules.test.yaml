@@ -182,3 +182,30 @@ tests:
       - eval_time: 2m30s
         alertname: PraxisLLMGatewayCircuitUnavailable
         exp_alerts: []
+
+  # 06: Fresh Alloy process jumping directly from absent to 3776 must still fire (not vanish) and auto-recover after 10m
+  - interval: 1m
+    input_series:
+      - series: 'loki_process_dropped_lines_total{reason="ratelimit_drop_stage"}'
+        values: '_ _ 3776x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PraxisAlloyRateLimitDroppedLines
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisAlloyRateLimitDroppedLines
+              severity: warning
+              owner: monitoring
+              service: alloy
+              scope: infrastructure
+              oncall_team: platform-oncall
+              reason: ratelimit_drop_stage
+            exp_annotations:
+              summary: "Alloy 采集处理阶段发生限流丢弃"
+              impact: "普通日志流量超出限流突发额度被丢弃，需排查突发日志来源（关键错误日志仍走独立 critical 通道）。"
+              first_query: 'sum by (reason) (increase(loki_process_dropped_lines_total{reason="ratelimit_drop_stage"}[30m]))'
+              recovery: "连续 10m 内 ratelimit_drop_stage 丢弃增量为 0。"
+              runbook_url: "https://docs.praxis.internal/runbooks/alloy-ratelimit-dropped"
+      - eval_time: 14m
+        alertname: PraxisAlloyRateLimitDroppedLines
+        exp_alerts: []

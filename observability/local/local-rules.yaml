@@ -336,13 +336,20 @@ groups:
           or label_replace(absent(praxis_node_otlp_export_failed_total), "missing_metric", "praxis_node_otlp_export_failed_total", "", "")
           or label_replace(absent(praxis_llm_guard_otlp_spans_dropped_total), "missing_metric", "praxis_llm_guard_otlp_spans_dropped_total", "", "")
           or label_replace(absent(praxis_llm_guard_otlp_export_failed_total), "missing_metric", "praxis_llm_guard_otlp_export_failed_total", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-control"}), "missing_metric", "praxis-control", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-identity"}), "missing_metric", "praxis-identity", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-console"}), "missing_metric", "praxis-console", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-monitoring"}), "missing_metric", "praxis-monitoring", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-gateway"}), "missing_metric", "praxis-llm-gateway", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-usage"}), "missing_metric", "praxis-llm-usage", "", "")
-          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-secret"}), "missing_metric", "praxis-secret", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-control"}), "missing_metric", "praxis-control:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-control"}), "missing_metric", "praxis-control:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-identity"}), "missing_metric", "praxis-identity:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-identity"}), "missing_metric", "praxis-identity:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-console"}), "missing_metric", "praxis-console:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-console"}), "missing_metric", "praxis-console:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-monitoring"}), "missing_metric", "praxis-monitoring:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-monitoring"}), "missing_metric", "praxis-monitoring:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-gateway"}), "missing_metric", "praxis-llm-gateway:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-llm-gateway"}), "missing_metric", "praxis-llm-gateway:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-llm-usage"}), "missing_metric", "praxis-llm-usage:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-llm-usage"}), "missing_metric", "praxis-llm-usage:export_failed", "", "")
+          or label_replace(absent(praxis_service_otlp_spans_dropped_total{service="praxis-secret"}), "missing_metric", "praxis-secret:dropped", "", "")
+          or label_replace(absent(praxis_service_otlp_export_failed_total{service="praxis-secret"}), "missing_metric", "praxis-secret:export_failed", "", "")
         for: 2m
         labels:
           severity: warning
@@ -372,8 +379,13 @@ groups:
           recovery: "praxis:monitoring:collector_delivery_failures_5m 持续有值。"
           runbook_url: "https://docs.praxis.internal/runbooks/collector-metrics-absent"
       - alert: PraxisAlloyRateLimitDroppedLines
-        expr: sum by (reason) (increase(loki_process_dropped_lines_total{reason="ratelimit_drop_stage"}[5m])) > 0
-        for: 2m
+        expr: |
+          sum by (reason) (increase(loki_process_dropped_lines_total{reason="ratelimit_drop_stage"}[10m])) > 0
+          or (
+            sum by (reason) (loki_process_dropped_lines_total{reason="ratelimit_drop_stage"}) > 0
+            unless sum by (reason) (loki_process_dropped_lines_total{reason="ratelimit_drop_stage"} offset 10m) > 0
+          )
+        for: 1m
         labels:
           severity: warning
           owner: monitoring
@@ -384,5 +396,24 @@ groups:
           summary: "Alloy 采集处理阶段发生限流丢弃"
           impact: "普通日志流量超出限流突发额度被丢弃，需排查突发日志来源（关键错误日志仍走独立 critical 通道）。"
           first_query: "sum by (reason) (increase(loki_process_dropped_lines_total{reason=\"ratelimit_drop_stage\"}[30m]))"
-          recovery: "连续 5m 内 ratelimit_drop_stage 丢弃增量为 0。"
+          recovery: "连续 10m 内 ratelimit_drop_stage 丢弃增量为 0。"
           runbook_url: "https://docs.praxis.internal/runbooks/alloy-ratelimit-dropped"
+      - alert: PraxisCoreServiceTraceFlowStopped
+        expr: |
+          label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-console"}), "missing_service", "praxis-console", "", "")
+          or label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-identity"}), "missing_service", "praxis-identity", "", "")
+          or label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-monitoring"}), "missing_service", "praxis-monitoring", "", "")
+          or label_replace(absent(traces_spanmetrics_calls_total{service_name="praxis-control"}), "missing_service", "praxis-control", "", "")
+        for: 5m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: tempo
+          scope: infrastructure
+          oncall_team: platform-oncall
+        annotations:
+          summary: "核心常驻服务停止向 Tempo 上报 Span"
+          impact: "即使该服务 /metrics 仍可达且全局链路速率正常，该单服务的分布式追踪已中断。"
+          first_query: "sum by (service_name) (rate(traces_spanmetrics_calls_total[5m]))"
+          recovery: "对应核心服务恢复向 Tempo 持续产出 Span。"
+          runbook_url: "https://docs.praxis.internal/runbooks/core-service-trace-flow-stopped"

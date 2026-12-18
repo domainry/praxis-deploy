@@ -258,6 +258,22 @@ spec:
 {{- end }}
 {{- if eq (len $metricsTargets) 0 }}{{ fail "monitoring.prometheus requires at least one metrics-enabled target" }}{{- end }}
 {{- $prometheusConfig := include "praxis-code.prometheus.config" (dict "alertmanagerAddress" $alertmanagerAddress "alertmanagerHTTP" $alertmanagerHTTP "metricsTargets" $metricsTargets) }}
+{{- $promReplicas := 1 }}
+{{- $promStorage := required "monitoring.prometheus.storage is required" .Values.monitoring.prometheus.storage }}
+{{- $promStorageClass := "" }}
+{{- $promRetentionTime := required "monitoring.prometheus.retentionTime is required" .Values.monitoring.prometheus.retentionTime }}
+{{- $promRetentionSize := required "monitoring.prometheus.retentionSize is required" .Values.monitoring.prometheus.retentionSize }}
+{{- if and .Values.observabilityHA .Values.observabilityHA.enabled .Values.observabilityHA.prometheus }}
+{{- if .Values.observabilityHA.prometheus.replicas }}{{- $promReplicas = .Values.observabilityHA.prometheus.replicas }}{{- end }}
+{{- if .Values.observabilityHA.prometheus.storageSize }}{{- $promStorage = .Values.observabilityHA.prometheus.storageSize }}{{- end }}
+{{- if .Values.observabilityHA.prometheus.storageClassName }}{{- $promStorageClass = .Values.observabilityHA.prometheus.storageClassName }}{{- end }}
+{{- if .Values.observabilityHA.prometheus.retentionTime }}{{- $promRetentionTime = .Values.observabilityHA.prometheus.retentionTime }}{{- end }}
+{{- if .Values.observabilityHA.prometheus.retentionSize }}{{- $promRetentionSize = .Values.observabilityHA.prometheus.retentionSize }}{{- end }}
+{{- else if .Values.monitoring.prometheus.replicas }}
+{{- $promReplicas = .Values.monitoring.prometheus.replicas }}
+{{- end }}
+{{- $promHA := gt (int $promReplicas) 1 }}
+{{- if not $promHA }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -267,7 +283,8 @@ spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
-      storage: {{ required "monitoring.prometheus.storage is required" .Values.monitoring.prometheus.storage }}
+      storage: {{ $promStorage }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -275,21 +292,36 @@ metadata:
   name: praxis-prometheus
 data:
   prometheus.yml: |{{ $prometheusConfig | nindent 4 }}
+{{- if $promHA }}
 ---
-{{- $promReplicas := 1 }}
-{{- if and .Values.observabilityHA .Values.observabilityHA.enabled .Values.observabilityHA.prometheus .Values.observabilityHA.prometheus.replicas }}
-{{- $promReplicas = .Values.observabilityHA.prometheus.replicas }}
-{{- else if .Values.monitoring.prometheus.replicas }}
-{{- $promReplicas = .Values.monitoring.prometheus.replicas }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-prometheus-headless
+spec:
+  clusterIP: None
+  selector:
+    app: praxis-prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
 {{- end }}
+---
 apiVersion: apps/v1
-kind: Deployment
+kind: {{ if $promHA }}StatefulSet{{ else }}Deployment{{ end }}
 metadata:
   name: praxis-prometheus
 spec:
+  {{- if $promHA }}
+  serviceName: praxis-prometheus-headless
+  podManagementPolicy: Parallel
+  {{- end }}
   replicas: {{ $promReplicas }}
+  {{- if not $promHA }}
   strategy:
     type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app: praxis-prometheus
@@ -301,6 +333,15 @@ spec:
         checksum/prometheus-config: {{ $prometheusConfig | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
+      {{- if $promHA }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: praxis-prometheus
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10002
@@ -334,8 +375,8 @@ spec:
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
-            - {{ printf "--storage.tsdb.retention.time=%s" (required "monitoring.prometheus.retentionTime is required" .Values.monitoring.prometheus.retentionTime) | quote }}
-            - {{ printf "--storage.tsdb.retention.size=%s" (required "monitoring.prometheus.retentionSize is required" .Values.monitoring.prometheus.retentionSize) | quote }}
+            - {{ printf "--storage.tsdb.retention.time=%s" $promRetentionTime | quote }}
+            - {{ printf "--storage.tsdb.retention.size=%s" $promRetentionSize | quote }}
             - --enable-feature=exemplar-storage
             - --web.listen-address=0.0.0.0:9090
           ports:
@@ -456,13 +497,28 @@ spec:
             items:
               - key: targets.json
                 path: targets.json
+        {{- if not $promHA }}
         - name: data
           persistentVolumeClaim:
             claimName: praxis-prometheus
+        {{- end }}
         - name: tmp
           emptyDir:
             medium: Memory
             sizeLimit: 64Mi
+  {{- if $promHA }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if $promStorageClass }}
+        storageClassName: {{ $promStorageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $promStorage }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: Service
